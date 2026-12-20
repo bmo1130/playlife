@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
@@ -18,7 +19,9 @@ class CampaignTest(unittest.TestCase):
         self.path = Path(self.tmp.name) / "test.db"
         ids = sorted(set(p.load_settings()[1]["worlds"]) - {"earth"})
         seed = next(i for i in range(1000) if {"harbor","salt"} <= set(random.Random(i).sample(ids,3)))
-        p.create(self.path, "검증", seed=seed)
+        # 구버전 세이브를 재현한다. 최초 생성 이후 모든 갱신은 현행 추첨을 사용한다.
+        with patch.object(p.Game, "source_pool", return_value=set(ids)):
+            p.create(self.path, "검증", seed=seed)
         self.serial = 0
 
     def status(self):
@@ -38,9 +41,8 @@ class CampaignTest(unittest.TestCase):
         args = {"place":"쉼터","text":"현장을 확인하고 결과를 기록했다.","minutes":1,
                 "present":[s["run"]+":N1"],"hazards":[],"reason":"위험 없음"}
         if check:
-            spec = p.load_settings()[1]["worlds"]
-            wid = next(k for k,v in spec.items() if v["name"] == s["world"])
-            args["objective_checks"] = {check:spec[wid]["objectives"][check]["condition"]}
+            goals = p.view(self.path, "goals")
+            args["objective_checks"] = {check:next(g["condition"] for g in goals if g["id"] == check)}
         args.update(kwargs)
         return self.act("scene",**args)["result"]["event"]
 
@@ -81,6 +83,97 @@ class CampaignTest(unittest.TestCase):
         self.reject("register_objective", objective="clone", title="대피로  확인 ", condition="새 문장",
                     prereq=[], cause=[first])
         self.assertEqual(self.status()["points"], 20)
+
+    def test_real_works_draw_and_paid_refresh(self):
+        self.path = Path(self.tmp.name) / "new.db"
+        p.create(self.path, "신규", seed=73)
+        works = p.work_registry()
+        self.assertTrue({"소설","웹소설","만화","웹툰","애니메이션","게임","영화"}
+                        <= {w["medium"] for w in works.values()})
+        old = p.view(self.path,"candidates")
+        ids = [c["id"] for c in old["cards"]]
+        self.assertEqual(ids,random.Random(73).sample(sorted(works),3))
+        for card in old["cards"]:
+            for field in ("title","medium","genre","risk","system","creator"):
+                self.assertEqual(card[field],works[card["id"]][field])
+            self.assertNotIn("hidden",card)
+        self.reject("enter",world="harbor",host_consent=True)
+        self.reject("refresh")
+        self.assertEqual(p.view(self.path,"candidates"),old)
+        self.resolve("first")
+        request = self.request("refresh")
+        receipt = p.execute(self.path,request)
+        self.assertEqual(receipt,p.execute(self.path,request))
+        self.assertEqual(self.status()["points"],5)
+        self.assertNotEqual(set(ids),{c["id"] for c in p.view(self.path,"candidates")["cards"]})
+
+    def test_real_work_ending_and_restore(self):
+        self.path = Path(self.tmp.name) / "story.db"
+        p.create(self.path, "작품", seed=10)
+        card = p.view(self.path,"candidates")["cards"][0]
+        run = self.enter(card["id"])
+        self.assertIn(card["system"],p.encode(p.view(self.path,"handoff")))
+        self.resolve("first")
+        self.resolve("second")
+        offer = p.view(self.path,"candidates")
+        self.assertEqual(offer["id"],2)
+        self.assertNotIn(card["id"],[c["id"] for c in offer["cards"]])
+        self.assertEqual(self.status()["points"],90)
+        self.leave()
+        self.act("revisit",run=run)
+        self.assertEqual(self.resolve("second")["paid"],0)
+        self.assertEqual(offer,p.view(self.path,"candidates"))
+
+    def test_legacy_offer_migrates_only_at_refresh(self):
+        old = p.view(self.path,"candidates")
+        run = self.enter("harbor")
+        self.resolve("first")
+        self.leave()
+        old_zip = self.path.with_suffix(".zip")
+        with patch.object(p,"BUNDLE_FILES",tuple(n for n in p.BUNDLE_FILES if n != "works.json")):
+            p.export_bundle(self.path,old_zip)
+        previous = p.view(self.path,"candidates")
+        self.path = self.path.with_name("imported.db")
+        p.import_bundle(old_zip,self.path)
+        self.assertEqual(previous,p.view(self.path,"candidates"))
+        self.assertEqual(old["id"],p.view(self.path,"candidates")["id"])
+        self.assertEqual(old["cards"][0]["plan"],p.view(self.path,"candidates")["cards"][0]["plan"])
+        self.act("refresh")
+        self.assertEqual(self.status()["points"],15)
+        self.assertTrue(all(c["id"] in p.work_registry() for c in p.view(self.path,"candidates")["cards"]))
+        self.act("revisit",run=run)
+        self.assertEqual(self.status()["world"],"유리항")
+        self.assertTrue(next(g["done"] for g in p.view(self.path,"goals") if g["id"]=="first"))
+
+    def test_registry_extension_and_rejection(self):
+        works = p.work_registry()
+        added = works.pop("mars")
+        with patch.object(p, "work_registry", return_value=works):
+            self.path = Path(self.tmp.name)/"expand.db"
+            p.create(self.path,"확장",seed=5)
+        before = p.view(self.path,"candidates")
+        self.reject("extend",world_id="improv",spec=p.load_settings()[1]["worlds"]["salt"])
+        self.resolve("first")
+        self.assertEqual(before,p.view(self.path,"candidates"))
+        seed = next(n for n in range(100) if "mars" in random.Random(n).sample(sorted(p.work_registry()),3))
+        p.execute(self.path,self.request("refresh"),seed=seed)
+        self.assertIn(added["title"],[c["title"] for c in p.view(self.path,"candidates")["cards"]])
+
+    def test_registry_guard_and_all_work_profiles(self):
+        registry = p.work_registry()
+        earth = p.load_settings()[1]["worlds"]["earth"]
+        for wid, work in registry.items():
+            world = p.work_world(wid,work,earth)
+            self.assertEqual(world["source"]["title"],work["title"])
+            self.assertTrue(world["objectives"]["second"]["ending"])
+            self.assertTrue(world["backgrounds"])
+        old = p.view(self.path,"candidates")
+        self.act("extend",world_id="volley")
+        self.assertEqual(old,p.view(self.path,"candidates"))
+        self.resolve("first")
+        with patch.object(Path,"read_text",return_value=p.encode({"a":registry["go"],"b":registry["go"]})):
+            self.reject("refresh")
+        self.assertEqual(old,p.view(self.path,"candidates"))
 
     def test_legacy_local_definition_migration_and_inheritance(self):
         run = self.enter("harbor")

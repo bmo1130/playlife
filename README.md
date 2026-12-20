@@ -23,7 +23,8 @@ Codex에서 이 프로젝트를 열고 아래 문장을 입력한다.
 |[GUIDE.md](GUIDE.md)|진행자가 매 플레이 창에서 읽는 최소 지침 및 요청 예시|
 |[playlife.py](playlife.py)|Python 표준 라이브러리 실행 엔진|
 |[rules.json](rules.json)|경제·성장·추첨·슬롯·인계 설정|
-|[catalog.json](catalog.json)|지구와 독창적인 후보 세계 9개, 인물, 능력, 목표, 물품 정의|
+|[catalog.json](catalog.json)|지구, 구버전 회차 호환 데이터, 능력과 물품|
+|[works.json](works.json)|실존 창작물 12편의 공개 정보와 지역 사건 정의|
 |[DESIGN.md](DESIGN.md), [HANDOFF.md](HANDOFF.md)|1단계 설계와 근거|
 |[PHASE1.md](PHASE1.md), [probe.py](probe.py)|1단계 실험 보고와 코드|
 |[test_playlife.py](test_playlife.py), [VERIFY.md](VERIFY.md)|통합 테스트와 번호별 검증 범위|
@@ -78,7 +79,13 @@ $python="$HOME\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\p
 
 가격·보상·확률·제약 보너스 등은 rules.json에서 정의한다. 성장 공식은 코드가 지원하는 명세 문자열로 검증한다. 수식을 임의 Python 코드로 평가하지 않는다. 규칙 버전을 올리고 테스트를 재실행한 후 새 캠페인에 적용한다. 기존 DB에는 시작 시 설정 사본이 들어 있다.
 
-catalog.json에서 위험도, 법칙, 초기 배경, 지식, 조건, 지불키를 확인할 수 있다. 기존 캠페인에서 새로운 세계는 extend, 새로운 사건은 register_objective, 현지 능력은 register_ability로 등록할 수 있다. 진행자는 등록 전에 독창성·실질적 새 사건 여부·원인·선행 조건·위험도를 검수한다. 숨겨진 원인은 결과 전에 등록하고 discover로 근거가 확인된 경우 공개한다. 기존 보상 키는 동일하게 유지한다.
+### 유희 작품 추가
+
+소설·웹소설·만화·웹툰·애니메이션·게임·영화를 포함한다. 새 캠페인은 works.json에서 3편을 균등 비복원 추첨한다. 기존 저장의 후보·입장안·진행 회차는 그대로 이어지고, 첫 엔딩 또는 15P 유료 갱신부터 새 목록을 사용한다. 기존 창작 세계도 보존한 슬롯으로 재방문할 수 있다.
+
+실제 작품과 판본을 확인하고 works.json의 항목 하나를 복사해 고유 영숫자 ID로 추가한다. title·medium·creator·genre·risk·system은 공개 카드, canon은 판본과 시점, laws는 계승 능력의 법칙이다. place·role은 입장 장소와 현지 역할, first·ending은 지역 목표, clue·cause는 비공개 단서와 원인이다. 같은 작품의 다른 판본을 중복 등록하지 않는다. 작품 실재 여부와 설정은 등록자가 확인하고 엔진은 필수 정보·ID·작품명 중복을 검사한다.
+
+다음 갱신 때 새 항목을 자동으로 불러온다. 안전한 지구에서 extend에 world_id만 보내 미리 등록해도 후보는 갱신 시점에 바뀐다. 한번 저장된 정의와 보상 계보는 고정된다. 기존 ID의 제목·매체·창작자를 바꾸면 충돌로 갱신을 중지한다. 기존 ZIP도 현행 엔진에서 가져올 수 있다. 현지 사건과 기술은 register_objective, register_ability로 등록한다.
 
 ## 테스트와 변경 이력
 

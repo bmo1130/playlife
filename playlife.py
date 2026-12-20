@@ -1,5 +1,6 @@
 """PlayLife 저장 및 상태 전이. Python 3.10+, 표준 라이브러리."""
 import argparse
+from copy import deepcopy
 import hashlib
 import inspect
 import json
@@ -57,6 +58,54 @@ def read_json(path):
 
 def byte_size(value):
     return len(encode(value).encode("utf-8"))
+
+
+def work_registry():
+    def unique_fields(pairs):
+        result = dict(pairs)
+        require(len(result) == len(pairs), "작품 ID 또는 필드 중복")
+        return result
+
+    works = json.loads((ROOT / "works.json").read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+    require(isinstance(works, dict) and works, "작품 목록 오류")
+    titles = set()
+    for wid, work in works.items():
+        require(isinstance(work, dict) and wid.isascii() and wid.isalnum() and wid != "earth", "작품 ID 오류")
+        for field in ("title", "medium", "creator", "genre", "risk", "system", "canon",
+                      "place", "role", "first", "ending", "cause", "clue"):
+            words(work.get(field), 300)
+        title = identity(work["title"])
+        require(title not in titles, "작품 중복")
+        titles.add(title)
+        require(isinstance(work.get("laws"), list) and "물리" in work["laws"]
+                and set(work["laws"]) <= {"물리","공간","마력"}, "작품 법칙 오류")
+    return works
+
+
+def work_world(wid, work, earth):
+    """원작 공개 정보와 별개로 진행용 조연과 지역 사건을 구성한다."""
+    source = {k: work[k] for k in ("title", "medium", "creator", "system", "canon")}
+    backgrounds = deepcopy(earth["backgrounds"])
+    for plan in backgrounds:
+        if plan["type"] == "현지 편입":
+            plan["job"] = work["role"]
+    return {
+        "version": 1, "lineage": wid, "source": source, "name": work["title"],
+        "genre": work["genre"], "risk": work["risk"], "laws": work["laws"],
+        "place": work["place"], "prep": work["first"], "entry": "안전한 지구, 빈 슬롯",
+        "host_contract": earth["host_contract"], "backgrounds": backgrounds,
+        "npc": {"name": work["role"], "role": "현지 협력자", "motive": work["first"],
+                "known": work["place"] + "의 현장 사정을 안다.",
+                "private_stats": {"체력": 6, "기민": 6, "집중": 7}, "hp": 34},
+        "training": ["매듭술", "균형 감각"],
+        "objectives": {
+            "first": {"title": work["first"], "condition": work["first"], "points": "milestone",
+                      "xp": 50, "prereq": [], "grant": ["균형 감각"]},
+            "second": {"title": work["ending"], "condition": work["ending"], "points": "ending",
+                       "xp": 100, "prereq": ["first"], "ending": True, "grant": []}},
+        "hidden": {"cause": work["cause"], "clue": work["clue"], "trigger": "현장 조사"},
+        "resources": ["물"], "forbidden_items": [], "threat": "원작 기준 고정"
+    }
 
 
 def load_settings():
@@ -399,8 +448,22 @@ class Game:
             result.append(json.loads(row[1]))
         return result
 
+    def source_pool(self):
+        worlds = self.c["worlds"]
+        works = work_registry()
+        for wid, work in works.items():
+            if wid in worlds:
+                saved = worlds[wid].get("source")
+                require(saved and all(saved[k] == work[k] for k in ("title","medium","creator")),
+                        "기존 세계 ID 충돌. 작품에 새 고유 ID 필요")
+                continue
+            require(all(w["lineage"] != wid for w in worlds.values()), "기존 보상 계보 충돌")
+            worlds[wid] = work_world(wid, work, worlds["earth"])
+            self.c["version"] += 1
+        return set(works)
+
     def refresh(self, initial=False, free=False):
-        eligible = sorted(set(self.c["worlds"]) - {r["world"] for r in self.s["runs"].values()})
+        eligible = sorted(self.source_pool() - {r["world"] for r in self.s["runs"].values()})
         previous = self.s["offer"]
         count = min(self.r["offer"]["count"], len(eligible))
         require(count > 0, "후보 없음")
@@ -432,6 +495,7 @@ class Game:
         return {"id": offer["id"], "cards": [
             {"id": wid, **{k: self.c["worlds"][wid][k] for k in
                 ("name", "genre", "risk", "laws", "prep", "entry", "version", "host_contract")},
+             **self.c["worlds"][wid].get("source", {}),
              "goal": self.c["worlds"][wid]["objectives"]["first"]["condition"],
              "plan": offer["plans"][wid], "backgrounds": self.c["worlds"][wid]["backgrounds"],
              "occupied": wid in occupied} for wid in offer["worlds"]]}
@@ -1164,6 +1228,9 @@ class Game:
                    {"avatar": {"background": run["background"], "hp": run["body"]["hp"],
                                "max_hp": max_hp(run["body"]), "level": run["body"]["level"]}},
                    {"goals": [goal for goal in self.goals() if not goal["done"]]}]
+        if "source" in self.world:
+            records.insert(1, {"source": self.world["source"], "laws": self.world["laws"],
+                               "risk": self.world["risk"], "constraints": run["constraints"]})
         if self.s["summon"]:
             records.insert(1, {"summon": self.public_summon()})
         if run["cooldown"] > run["clock"]:
@@ -1258,22 +1325,16 @@ class Game:
                 "next_before": rows[-1][1] if rows else None,
                 "next_id": rows[-1][0] if rows else None}
 
-    def do_extend(self, world_id, spec):
+    def do_extend(self, world_id, spec=None):
         # 새 세계를 추가할 때 기존 정의와 보상 키는 고정한다.
         self.safe(earth=True)
         words(world_id, 64)
         require(world_id not in self.c["worlds"] and world_id.isascii() and world_id.isalnum(), "새 세계 ID 필요")
-        template = self.c["worlds"]["harbor"]
-        require(set(spec) == set(template), "세계 정의 항목 불일치")
-        require(spec["objectives"] and "first" in spec["objectives"], "첫 목표 필요")
-        require(words(spec["lineage"], 64).isalnum(), "신규 세계 계보 ID 오류")
-        for key, obj in spec["objectives"].items():
-            require(key.isascii() and key.isalnum() and (key != "ending" or obj.get("ending"))
-                    and obj["points"] in (None, "milestone", "ending")
-                    and (obj["points"] == "ending") == bool(obj.get("ending"))
-                    and not obj.get("item") and "cause" not in obj, "신규 세계 보상 정의 오류")
-            integer(obj["xp"], 0, 100)
-        self.c["worlds"][world_id] = spec
+        work = work_registry().get(world_id)
+        require(work, "작품 목록에 등록된 세계 필요")
+        definition = work_world(world_id, work, self.c["worlds"]["earth"])
+        require(spec is None or spec == definition, "등록 작품 정의 불일치")
+        self.c["worlds"][world_id] = definition
         self.c["version"] += 1
         validate_settings(self.r, self.c)
         return {"registered": world_id, "catalog_version": self.c["version"]}
@@ -1433,7 +1494,7 @@ def backup_file(source, destination, replace=False):
         return info
 
 
-BUNDLE_FILES = ("playlife.py", "rules.json", "catalog.json", "GUIDE.md", "README.md")
+BUNDLE_FILES = ("playlife.py", "rules.json", "catalog.json", "works.json", "GUIDE.md", "README.md")
 
 
 def export_bundle(source, destination):
@@ -1461,7 +1522,8 @@ def import_bundle(source, destination):
     require(not destination.exists(), "기존 저장 파일은 덮어쓸 수 없음")
     with zipfile.ZipFile(source) as z:
         names = z.namelist()
-        require(len(names) == len(set(names)) and set(names) == {"manifest.json", "campaign.db", "handoff.json", *BUNDLE_FILES},
+        expected = {"manifest.json", "campaign.db", "handoff.json", *BUNDLE_FILES}
+        require(len(names) == len(set(names)) and set(names) in (expected, expected - {"works.json"}),
                 "백업 구성 오류")
         require(sum(i.file_size for i in z.infolist()) <= 200_000_000, "백업 크기 초과")
         manifest = json.loads(z.read("manifest.json"))

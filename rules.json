@@ -1,22 +1,77 @@
 {
-  "version": 1,
-  "start": {"points": 0, "level": 1, "stats": {"체력": 5, "기민": 5, "집중": 5}, "inventory": []},
-  "growth": {"xp_next": "50 * level", "stat_choices_per_level": 1, "hp": "10 + 4 * 체력", "mastery_cap": 100, "slots": "min(5, 1 + (body_level - 1) // 5)"},
-  "offer": {"count": 3, "refresh": 15, "edit_per_field": 5},
-  "rewards": {"earth_first": 20, "milestone": 30, "ending": 60, "constraint_percent": 20, "constraint_limit": 2},
-  "inherit": {"기초": 20, "희귀": 60, "전설": 180},
-  "transfer": {"per_special_unit": 3, "bulk_grams": 1000},
-  "summon": {"minutes": 30, "cooldown_minutes": 180, "limit": 1},
-  "shop": {"붕대": 2, "손전등": 4, "관측 렌즈": 15},
+  "version": 20,
+  "start": {
+    "points": 0,
+    "level": 1,
+    "stats": {
+      "체력": 5,
+      "기민": 5,
+      "집중": 5
+    },
+    "inventory": []
+  },
+  "growth": {
+    "xp_next": "50 * level",
+    "stat_choices_per_level": 1,
+    "hp": "10 + 4 * 체력",
+    "mastery_cap": 100,
+    "slots": "min(5, 1 + (body_level - 1) // 5)"
+  },
+  "offer": {
+    "count": 3,
+    "refresh": 15,
+    "edit_per_field": 5
+  },
+  "rewards": {
+    "earth_first": 20,
+    "milestone": 30,
+    "ending": 60,
+    "constraint_percent": 20,
+    "constraint_limit": 2
+  },
+  "inherit": {
+    "기초": 20,
+    "희귀": 60,
+    "전설": 180
+  },
+  "transfer": {
+    "per_special_unit": 3,
+    "bulk_grams": 1000
+  },
+  "summon": {
+    "minutes": 30,
+    "cooldown_minutes": 180,
+    "limit": 1
+  },
   "draw": {
-    "일반": {"cost": 10, "weights": [80, 19, 1]},
-    "고급": {"cost": 40, "weights": [20, 70, 10]}
+    "일반": {
+      "cost": 10,
+      "weights": [
+        80,
+        19,
+        1
+      ]
+    },
+    "고급": {
+      "cost": 40,
+      "weights": [
+        20,
+        70,
+        10
+      ]
+    }
   },
-  "tiers": {
-    "기초": ["균형 감각", "매듭술"],
-    "희귀": ["잔향 청취", "수막"],
-    "전설": ["공간 직관", "단층 도약"]
+  "duplicates": {
+    "dust": [
+      1,
+      3,
+      9
+    ],
+    "choice_cost": [
+      10,
+      30,
+      90
+    ]
   },
-  "duplicates": {"dust": [1, 3, 9], "choice_cost": [10, 30, 90]},
   "handoff_bytes": 4096
 }

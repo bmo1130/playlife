@@ -1,713 +1,508 @@
-import json
-import random
-import sqlite3
-import subprocess
-import sys
+"""모든 콘텐츠는 테스트 요청으로만 공급한다."""
+
+from pathlib import Path
 import tempfile
 import unittest
+import time
+import sqlite3
+import subprocess
+import json
+import sys
+import uuid
 from unittest.mock import patch
-from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor
-
 import playlife as p
 
 
-class CampaignTest(unittest.TestCase):
+def works(*names):
+    return [dict(title=n, medium="소설", genre="모험", risk="높음") for n in names]
+
+
+cards = works("해저 이만 리", "보물섬", "로빈슨 크루소")
+work = "해저이만리"
+hero = dict(
+    mode="빙의",
+    name="네모 선장",
+    when="출항 전",
+    description="잠수함 지휘",
+    race="인간",
+    job="선장",
+    stats={"체력": 8},
+    abilities=[dict(id="sea:nav", name="항법")],
+    items=[dict(name="항해일지")],
+)
+local = dict(
+    mode="편입",
+    name="해진",
+    when="출항 전",
+    description="양식장 견습",
+    race="해류인",
+    job="조류 감식사",
+    value={"job": 3},
+)
+outsider = dict(mode="외부인", name="이상현", when="출항 전", description="부두 진입")
+skill = dict(id="sea:echo", name="울림", cost={"공명": 2})
+
+
+def scene(id="dock", **kw):
+    return ("scene", dict(id=id, text="항구에 도착했다", safe="정박 확인", **kw))
+
+
+def award(id):
+    return [scene(id), ("achievement", dict(event=id, basis="인명 구조"))]
+
+
+class Test(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.path = Path(self.tmp.name) / "test.db"
-        ids = sorted(set(p.load_settings()[1]["worlds"]) - {"earth"})
-        seed = next(i for i in range(1000) if {"harbor","salt"} <= set(random.Random(i).sample(ids,3)))
-        # 구버전 세이브를 재현한다. 최초 생성 이후 모든 갱신은 현행 추첨을 사용한다.
-        with patch.object(p.Game, "source_pool", return_value=set(ids)):
-            p.create(self.path, "검증", seed=seed)
-        self.serial = 0
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.db = Path(tmp.name) / "a.db"
+        self.state = p.create(self.db)
 
-    def status(self):
-        return p.view(self.path, "status")
+    def q(self, kind="status", **kw):
+        return p.view(self.db, kind, **kw)
 
-    def request(self, action, **args):
-        s = self.status()
-        self.serial += 1
-        return {"campaign":s["campaign"], "run":s["run"], "expected_version":s["version"],
-                "request_id":f"q{self.serial}", "action":action, "args":args}
+    def act(self, *steps):
+        self.state = p.apply(
+            self.db, self.state, uuid.uuid4().hex, *steps, backup=False
+        )
+        return self.state["result"][-1]
 
-    def act(self, action, **args):
-        return p.execute(self.path,self.request(action,**args),seed=7)
-
-    def scene(self, check=None, **kwargs):
-        s = self.status()
-        args = {"place":"쉼터","text":"현장을 확인하고 결과를 기록했다.","minutes":1,
-                "present":[s["run"]+":N1"],"hazards":[],"reason":"위험 없음"}
-        if check:
-            goals = p.view(self.path, "goals")
-            args["objective_checks"] = {check:next(g["condition"] for g in goals if g["id"] == check)}
-        args.update(kwargs)
-        return self.act("scene",**args)["result"]["event"]
-
-    def accept_promise(self, promises):
-        proposal = [{**entry, "status":"proposed"} for entry in promises]
-        for entry in proposal:
-            entry.pop("player_words")
-        ev = self.scene(minutes=0,promises=proposal)
-        self.scene(minutes=0,promises=[{**entry,"accepts":ev} for entry in promises])
-
-    def resolve(self, name):
-        return self.act("resolve",objective=name,evidence=[self.scene(name)],method="현장 조치",
-                        observation="등록 조건 달성")["result"]
-
-    def enter(self, world):
-        return self.act("enter",world=world,host_consent=True)["run"]
-
-    def leave(self):
-        self.act("return")
-
-    def forget(self, run):
-        quote = p.view(self.path,"discard_quote",rid=run)
-        self.act("discard",run=run,confirm=quote["confirm"])
-
-    def reject(self, action, **args):
-        old = self.status()
+    def fail(self, *steps):
+        before = self.q()
         with self.assertRaises(p.Rejected):
-            self.act(action, **args)
-        self.assertEqual(self.status(), old)
+            self.act(*steps)
+        self.assertEqual(before, self.q())
 
-    def test_audit_reward_identity(self):
-        import unicodedata
-        first = self.scene("first")
-        self.act("resolve", objective="first", evidence=[first], method="조치", observation="접수")
-        for condition in ["두 표지판 대조 및 불일치 접수 ", unicodedata.normalize("NFD", "두 표지판 대조 및 불일치 접수")]:
-            self.reject("register_objective", objective="clone", title="복사본", condition=condition,
-                        prereq=[], cause=[first])
-        self.reject("register_objective", objective="clone", title="대피로  확인 ", condition="새 문장",
-                    prereq=[], cause=[first])
-        self.assertEqual(self.status()["points"], 20)
+    def start(self, profile=hero, **kw):
+        self.act(("offers", dict(works=cards)))
+        self.act(("plans", dict(work=work, options=[profile])))
+        self.act(("enter", dict(work=work, **kw)))
+        return self.state["run"]
 
-    def test_real_works_draw_and_paid_refresh(self):
-        self.path = Path(self.tmp.name) / "new.db"
-        p.create(self.path, "신규", seed=73)
-        works = p.work_registry()
-        self.assertTrue({"소설","웹소설","만화","웹툰","애니메이션","게임","영화"}
-                        <= {w["medium"] for w in works.values()})
-        old = p.view(self.path,"candidates")
-        ids = [c["id"] for c in old["cards"]]
-        self.assertEqual(ids,random.Random(73).sample(sorted(works),3))
-        for card in old["cards"]:
-            for field in ("title","medium","genre","risk","system","creator"):
-                self.assertEqual(card[field],works[card["id"]][field])
-            self.assertNotIn("hidden",card)
-        self.reject("enter",world="harbor",host_consent=True)
-        self.reject("refresh")
-        self.assertEqual(p.view(self.path,"candidates"),old)
-        self.resolve("first")
-        request = self.request("refresh")
-        receipt = p.execute(self.path,request)
-        self.assertEqual(receipt,p.execute(self.path,request))
-        self.assertEqual(self.status()["points"],5)
-        self.assertNotEqual(set(ids),{c["id"] for c in p.view(self.path,"candidates")["cards"]})
+    def test_journey(self):
+        self.assertEqual(self.q("candidates")["offers"], [])
+        rid = self.start()
+        self.assertEqual(self.q()["effective"]["체력"], 8)
+        self.assertIn("sea:nav", self.q("abilities"))
+        self.act(
+            ("law", dict(id="압력파", description="심해 진동으로 소통")),
+            ("resource", dict(id="공명", delta=4, maximum=5)),
+            scene(),
+            (
+                "train",
+                dict(
+                    event="dock",
+                    ability=skill,
+                    minutes=525600,
+                    gain=50,
+                    development="반사파 판독",
+                ),
+            ),
+        )
+        self.assertEqual(self.q()["points"], 0)
+        self.assertEqual(self.q("goals"), {})
+        self.fail(("train", dict(event="dock", ability="sea:echo", minutes=30)))
+        self.fail(("achievement", dict(event="dock", basis="반복")))
+        self.fail(("train", dict(event="dock", ability="sea:echo", minutes=0)))
+        self.act(
+            ("use", dict(id="sea:echo", basis="수중")),
+            ("scene", dict(id="fight", text="기습을 격퇴", hazards=["추격"], damage=6)),
+        )
+        self.fail(("return", {}))
+        self.assertEqual(self.q("world")["resources"]["공명"]["amount"], 2)
+        item = self.act(
+            (
+                "acquire",
+                dict(
+                    item=dict(name="해구 유리", special=True, grams=1200), event="fight"
+                ),
+            )
+        )
+        self.fail(("acquire", dict(item=dict(name="해구 유리"), event="fight")))
+        self.fail(
+            ("achievement", dict(event="fight", basis="격퇴")),
+            ("use", dict(id="missing", basis="오류")),
+        )
+        self.act(("achievement", dict(event="fight", basis="격퇴")), scene("port"))
+        self.fail(("achievement", dict(event=" FIGHT ", basis="다시")))
+        self.fail(("return", dict(items=[item, item])))
+        self.act(("return", dict(items=[item])))
+        self.assertEqual(self.q()["time"], 0)
+        self.assertEqual(self.q()["points"], 24)
+        self.act(("inherit", dict(run=rid, id="sea:echo")))
+        self.fail(("use", dict(id="sea:echo", basis="미판정")))
+        self.act(("revisit", dict(run=rid)))
+        self.assertEqual(self.q()["time"], 525600)
+        self.assertEqual(self.q()["body"]["hp"], 36)
+        self.act(
+            ("quest", dict(id="q", title="수리", condition="보강")),
+            ("abandon", dict(id="q")),
+            ("note", dict(id="change", text="대신 항로를 공개했다", importance=5)),
+        )
+        self.assertIsNone(self.q("world")["ending"])
+        ending = ("ending", dict(event="change", record="새 항로의 시대", agreed=True))
+        self.act(ending)
+        self.fail(ending)
+        self.assertEqual(self.q()["refresh"], "free")
+        self.act(("return", {}))
+        self.act(("offers", dict(works=works("보물섬", "로빈슨 크루소", "모비 딕"))))
+        self.act(("revisit", dict(run=rid)))
+        self.act(
+            scene("later"),
+            ("train", dict(event="later", minutes=60, ability="sea:echo")),
+            ("return", {}),
+        )
+        self.act(("inherit", dict(run=rid, id="sea:echo")))
+        self.fail(("inherit", dict(run=rid, id="sea:echo")))
+        self.fail(("discard", dict(run=rid, confirm=False)))
+        self.act(("discard", dict(run=rid, confirm=self.q("loss", run=rid)["confirm"])))
+        self.assertEqual(self.q("abilities")["sea:echo"]["mastery"], 51)
+        self.assertIn(item, self.q("inventory"))
+        self.q("verify")
 
-    def test_real_work_ending_and_restore(self):
-        self.path = Path(self.tmp.name) / "story.db"
-        p.create(self.path, "작품", seed=10)
-        card = p.view(self.path,"candidates")["cards"][0]
-        run = self.enter(card["id"])
-        self.assertIn(card["system"],p.encode(p.view(self.path,"handoff")))
-        self.resolve("first")
-        self.resolve("second")
-        offer = p.view(self.path,"candidates")
-        self.assertEqual(offer["id"],2)
-        self.assertNotIn(card["id"],[c["id"] for c in offer["cards"]])
-        self.assertEqual(self.status()["points"],90)
-        self.leave()
-        self.act("revisit",run=run)
-        self.assertEqual(self.resolve("second")["paid"],0)
-        self.assertEqual(offer,p.view(self.path,"candidates"))
+    def test_plans_refresh(self):
+        self.fail(("offers", dict(works=works("A", " a ", "b"))))
+        self.act(("offers", dict(works=cards)))
+        self.fail(("offers", dict(works=works("다른 작품", "보물섬", "모비 딕"))))
+        plan = ("plans", dict(work=work, options=[local, hero, outsider]))
+        with patch("worlds.random.randrange", return_value=1):
+            self.act(plan)
+        self.fail(plan)
+        self.assertGreater(self.q("entry", work=work, choice=0)["cost"], 5)
+        self.fail(("enter", dict(work=work, choice=0)))
+        self.act(*award("earth"))
+        self.act(("offers", dict(works=works("모비 딕", "보물섬", "로빈슨 크루소"))))
+        self.assertEqual(self.q()["points"], 5)
 
-    def test_legacy_offer_migrates_only_at_refresh(self):
-        old = p.view(self.path,"candidates")
-        run = self.enter("harbor")
-        self.resolve("first")
-        self.leave()
-        old_zip = self.path.with_suffix(".zip")
-        with patch.object(p,"BUNDLE_FILES",tuple(n for n in p.BUNDLE_FILES if n != "works.json")):
-            p.export_bundle(self.path,old_zip)
-        previous = p.view(self.path,"candidates")
-        self.path = self.path.with_name("imported.db")
-        p.import_bundle(old_zip,self.path)
-        self.assertEqual(previous,p.view(self.path,"candidates"))
-        self.assertEqual(old["id"],p.view(self.path,"candidates")["id"])
-        self.assertEqual(old["cards"][0]["plan"],p.view(self.path,"candidates")["cards"][0]["plan"])
-        self.act("refresh")
-        self.assertEqual(self.status()["points"],15)
-        self.assertTrue(all(c["id"] in p.work_registry() for c in p.view(self.path,"candidates")["cards"]))
-        self.act("revisit",run=run)
-        self.assertEqual(self.status()["world"],"유리항")
-        self.assertTrue(next(g["done"] for g in p.view(self.path,"goals") if g["id"]=="first"))
+    def test_two_worlds(self):
+        for n in range(15):
+            self.act(*award(str(n)))
+        self.assertEqual(self.q()["slots"], 2)
+        rid = self.start(local)
+        self.assertEqual(self.q("world")["profile"]["race"], "해류인")
+        self.act(
+            scene(minutes=100),
+            ("learn", dict(event="dock", ability=skill)),
+            ("return", {}),
+        )
+        self.act(("plans", dict(work="보물섬", options=[outsider])))
+        self.act(("enter", dict(work="보물섬")))
+        self.act(
+            scene(minutes=50),
+            ("learn", dict(event="dock", ability=dict(id="b", name="울림"))),
+        )
+        self.assertEqual(self.q("runs")[rid]["time"], 100)
+        self.assertNotIn("sea:echo", self.q("abilities"))
+        self.assertEqual(self.q()["time"], 50)
 
-    def test_registry_extension_and_rejection(self):
-        works = p.work_registry()
-        added = works.pop("mars")
-        with patch.object(p, "work_registry", return_value=works):
-            self.path = Path(self.tmp.name)/"expand.db"
-            p.create(self.path,"확장",seed=5)
-        before = p.view(self.path,"candidates")
-        self.reject("extend",world_id="improv",spec=p.load_settings()[1]["worlds"]["salt"])
-        self.resolve("first")
-        self.assertEqual(before,p.view(self.path,"candidates"))
-        seed = next(n for n in range(100) if "mars" in random.Random(n).sample(sorted(p.work_registry()),3))
-        p.execute(self.path,self.request("refresh"),seed=seed)
-        self.assertIn(added["title"],[c["title"] for c in p.view(self.path,"candidates")["cards"]])
+    def test_draw(self):
+        draw = ("draw", dict(pool="일반"))
+        self.fail(draw)
+        self.act(*award("a"))
+        with patch("economy.random.choices", return_value=["기초"]):
+            pending = self.act(draw)
+            self.fail(draw)
+            self.assertEqual(self.q("handoff")["pending"], pending)
+            spec = dict(id="b", name="청음", tier="기초")
+            claim = ("claim", dict(id=pending["id"], kind="ability", spec=spec))
+            self.fail(
+                (
+                    "claim",
+                    dict(
+                        id=pending["id"], kind="ability", spec=dict(spec, tier="전설")
+                    ),
+                )
+            )
+            self.act(claim)
+            self.fail(claim)
+            self.act(
+                ("claim", dict(id=self.act(draw)["id"], kind="ability", spec=spec))
+            )
+            self.assertEqual(self.q()["dust"], 1)
 
-    def test_registry_guard_and_all_work_profiles(self):
-        registry = p.work_registry()
-        earth = p.load_settings()[1]["worlds"]["earth"]
-        for wid, work in registry.items():
-            world = p.work_world(wid,work,earth)
-            self.assertEqual(world["source"]["title"],work["title"])
-            self.assertTrue(world["objectives"]["second"]["ending"])
-            self.assertTrue(world["backgrounds"])
-        old = p.view(self.path,"candidates")
-        self.act("extend",world_id="volley")
-        self.assertEqual(old,p.view(self.path,"candidates"))
-        self.resolve("first")
-        with patch.object(Path,"read_text",return_value=p.encode({"a":registry["go"],"b":registry["go"]})):
-            self.reject("refresh")
-        self.assertEqual(old,p.view(self.path,"candidates"))
+    def test_shop_and_inventory(self):
+        self.act(*award("a"))
+        stock = (
+            "stock",
+            dict(
+                products={
+                    "x": dict(
+                        kind="item",
+                        price=5,
+                        stock=1,
+                        spec=dict(name="통", container=True),
+                    )
+                }
+            ),
+        )
+        self.act(stock)
+        self.fail(stock)
+        box = self.act(("buy", dict(id="x")))
+        self.fail(("buy", dict(id="x")))
+        ore = self.act(
+            ("acquire", dict(item=dict(name="광석", special=True, qty=2), event="a"))
+        )
+        self.act(("pack", dict(item=ore, container=box)))
+        self.fail(("vault", dict(items=[ore])))
+        self.assertEqual(self.act(("vault", dict(items=[box]))), 6)
+        self.act(("vault", dict(items=[box], withdraw=True)))
+        self.assertEqual(self.q()["points"], 9)
 
-    def test_legacy_local_definition_migration_and_inheritance(self):
-        run = self.enter("harbor")
-        ev = self.scene()
-        self.act("register_objective", objective="letter", title="다온의 편지",
-                 condition="편지 전달", prereq=[], cause=[ev])
-        self.act("register_ability", name="항로 파악", tier="기초", law="물리", kind="기술", evidence=[ev])
-        self.resolve("first")
-        # 1번 형식의 구버전에서 사용한 공용 목표와 기술 목록을 재현한다.
-        db = sqlite3.connect(self.path)
-        with db:
-            state = json.loads(db.execute("SELECT data FROM meta").fetchone()[0])
-            state.pop("objective_keys")
-            avatar = state["runs"][run]
-            avatar.pop("completed_at", None)
-            catalog = state["catalog"]
-            world = catalog["worlds"]["harbor"]
-            world["objectives"].update(avatar.pop("objectives"))
-            world["training"].append("항로 파악")
-            catalog["abilities"].update(avatar.pop("skills"))
-            db.execute("UPDATE meta SET data=?", (p.encode(state),))
-        db.close()
-        self.assertIn("다온의 편지",p.encode(p.view(self.path,"goals")))
-        lesson = self.scene(lesson={"ability":"항로 파악","kind":"교습","proof":"항로 실습"})
-        self.act("learn", ability="항로 파악", method="교습", evidence=[lesson])
-        self.leave()
-        self.act("inherit",run=run,ability="항로 파악")
-        self.forget(run)
-        self.assertEqual(self.status()["points"],10)
-        self.enter("harbor")
-        self.assertNotIn("다온의 편지",p.encode(p.view(self.path,"handoff")))
-        self.act("use", ability="항로 파악", evidence=[self.scene()])
-        self.assertEqual(self.resolve("first")["paid"],0)
+    def test_death(self):
+        rid = self.start()
+        lethal = ("scene", dict(id="end", text="치명상", damage=99))
+        self.act(lethal)
+        self.assertNotIn(rid, self.q("runs"))
+        stone = self.act(
+            scene(),
+            (
+                "acquire",
+                dict(event="dock", item=dict(name="기적", special=True, revival=True)),
+            ),
+        )
+        self.act(("equip", dict(item=stone)), lethal)
+        self.assertEqual(self.q()["body"]["hp"], 1)
+        self.act(("scene", dict(id="die", text="추락", damage=1)))
+        self.assertTrue(self.q()["terminated"])
+        self.fail(scene("again"))
 
-    def test_dynamic_reward_replay_across_runs(self):
-        for expected in (30,0):
-            run = self.enter("harbor")
-            args = dict(objective="rescue", title="고립자 구조", condition="한 명 구조",
-                        prereq=[], cause=[self.scene()])
-            if not expected:
-                self.reject("register_objective", **{**args,"objective":"rescue2"})
-            self.act("register_objective", **args)
-            ev = self.scene(objective_checks={"rescue":"한 명 구조"})
-            result = self.act("resolve",objective="rescue",method="견인",observation="구조",evidence=[ev])
-            self.assertEqual(result["result"]["paid"],expected)
-            self.leave()
-            self.forget(run)
+    def test_contract_and_privacy(self):
+        rid = self.start()
+        c = self.act(
+            ("npc", dict(id="n", name="갑", stats={"체력": 99}, secret="기밀")),
+            scene(present=["n"]),
+            ("note", dict(id="lie", text="기밀", known=["n"], public=False)),
+            ("contract", dict(npc="n", purpose="구조", risk="침수", consent=True)),
+        )
+        self.assertNotIn("기밀", str(self.q("handoff")))
+        self.assertEqual(self.q("person", id="n"), "갑")
+        self.fail(("note", dict(id="lie", text="중복")))
+        self.act(("return", {}))
+        self.act(
+            ("summon", dict(contract=c, purpose="구조", risk="침수", consent=True))
+        )
+        self.assertEqual(self.q("summon", gm=True)["체력"], 5)
+        self.act(
+            ("summon_act", dict(consent=True, experience="구조 완료")),
+            scene(minutes=31),
+        )
+        self.assertEqual(self.q()["cooldown"], 179)
+        self.act(("revisit", dict(run=rid)))
+        self.assertIn("기밀", str(self.q("person", gm=True, id="n")["memory"]))
 
-    def test_repeated_healing_training_and_combat(self):
-        a = self.scene()
-        b = self.scene()
-        basis = dict.fromkeys(("기술","상성","지형","정보","피로","준비"), "근거")
-        self.act("injury", damage=10, evidence=[a,b], basis=basis)
-        self.reject("injury", damage=10, evidence=[b,a], basis=basis)
-        self.act("heal", amount=2, evidence=[a,b])
-        self.reject("heal", amount=2, evidence=[b,a])
-        self.assertEqual(self.status()["body"]["hp"],22)
-        self.act("npc_injury", npc="earth:N1", damage=1, evidence=[a,b], basis=basis)
-        self.reject("npc_injury", npc="earth:N1", damage=1, evidence=[b,a], basis=basis)
-        self.enter("harbor")
-        self.resolve("first")
-        a, b = self.scene(), self.scene()
-        self.act("train",ability="매듭술",evidence=[a,b])
-        self.reject("train",ability="매듭술",evidence=[b,a])
-
-    def test_audit_evidence_order(self):
-        a, b, c = self.scene(), self.scene(), self.scene()
-        self.act("acquire", item="감자", evidence=[a,c])
-        self.reject("acquire", item="감자", evidence=[c,a])
-        self.reject("acquire", item="감자", evidence=[a,c,b])
-        self.act("acquire", item="감자", evidence=[self.scene()])
-        self.assertEqual(len(self.status()["inventory"]), 2)
-
-    def test_audit_early_ending(self):
-        self.enter("harbor")
-        self.reject("scene", place="수문", text="만조", minutes=1, present=[], hazards=[], reason="안전",
-                    objective_checks={"second":"만조까지 세 수문 유지"})
-        self.resolve("first")
-        self.assertTrue(self.resolve("second")["ending"])
-
-    def test_audit_late_revival(self):
-        self.resolve("second")
-        self.resolve("relic")
-        relic = next(iter(self.status()["inventory"]))
-        ev = self.scene(hazards=["치명상"])
-        self.reject("equip_revival", item=relic)
-        self.reject("scene", place="집", text="회피", minutes=1, present=[], hazards=[], reason="안전")
-        basis = dict.fromkeys(("기술","상성","지형","정보","피로","준비"), "근거")
-        self.act("injury", damage=30, evidence=[ev], basis=basis)
-        self.assertTrue(self.status()["terminated"])
-
-    def test_audit_stale_damage(self):
-        self.resolve("second")
-        self.resolve("relic")
-        ev = self.scene()
-        self.act("equip_revival", item=next(iter(self.status()["inventory"])))
-        basis = dict.fromkeys(("기술","상성","지형","정보","피로","준비"), "근거")
-        self.reject("injury", damage=30, evidence=[ev], basis=basis)
-
-    def test_audit_local_definitions(self):
-        run = self.enter("harbor")
-        ev = self.scene()
-        args = dict(objective="secret", title="개인 부탁", condition="비밀 편지 전달", prereq=[])
-        self.act("register_objective", **args, cause=[ev])
-        self.act("register_ability", name="항해술", tier="기초", law="물리", kind="기술", evidence=[ev])
-        self.leave()
-        self.act("revisit", run=run)
-        self.assertIn("개인 부탁", p.encode(p.view(self.path,"goals")))
-        self.leave()
-        self.forget(run)
-        self.enter("harbor")
-        self.assertNotIn("개인 부탁", p.encode(p.view(self.path,"handoff")))
-        self.reject("learn", ability="항해술", method="교습", evidence=[self.scene()])
-        self.act("register_ability", name="항해술", tier="기초", law="물리", kind="기술", evidence=[self.scene()])
-
-    def test_audit_no_free_learning(self):
-        self.enter("harbor")
-        self.resolve("first")
-        self.leave()
-        ev = self.scene(text="원리 회상")
-        for skill in ("수막","단층 도약"):
-            self.reject("learn", ability=skill, evidence=[ev], method="회상")
-        self.assertEqual(self.status()["points"],30)
-
-    def test_audit_constraint_and_lesson(self):
-        self.act("register_ability", name="눈썰미", tier="기초", law="물리", kind="특성", evidence=[self.scene()])
-        ev = self.scene(lesson={"ability":"눈썰미","kind":"연구","proof":"미세 균열 식별 실증"})
-        self.act("learn", ability="눈썰미", method="연구", evidence=[ev])
-        quote = p.view(self.path,"entry_quote",world="harbor",host_consent=True)
-        self.assertIn("물리",quote["eligible_constraints"])
-        self.act("enter",world="harbor",host_consent=True,constraints=["물리"])
-        self.assertFalse(self.status()["abilities"]["눈썰미"]["usable"])
-
-    def test_audit_summon_privacy_restore(self):
-        npc = self.enter("harbor")+":N1"
-        args = dict(purpose="현장 조사",risk="낮음",consent=True)
-        self.act("contract",npc=npc,evidence=[self.scene()],**args)
-        self.leave()
-        self.act("summon",contract=npc,**args)
-        ev = self.scene(minutes=0)
-        for amount in (2,3):
-            self.reject("summon_act",consent=True,observation="시도",effort={"체력":amount},evidence=[ev])
-        for doc in (self.status(),p.view(self.path,"handoff")):
-            self.assertIn("현장 조사",p.encode(doc))
-        self.assertEqual(self.status()["summon"]["remaining"],30)
-        self.assertNotIn("stats",self.status()["summon"])
-        self.act("summon_act",consent=True,observation="현장 확인",evidence=[ev])
-        self.reject("summon_act",consent=True,observation="재시도",evidence=[ev])
-        self.act("dismiss")
-        self.assertEqual(self.status()["cooldown_until"],self.status()["clock"]+180)
-
-    def test_audit_promise_consent(self):
-        proposal = dict(id="join",npc="earth:N1",text="가입",due=1200,status="open",player_words="생각해볼게")
-        args = dict(place="회관",text="제안",minutes=1,present=["earth:N1"],hazards=[],reason="안전")
-        self.reject("scene",**args,promises=[proposal])
-        ev = self.scene(promises=[{**proposal,"status":"proposed"}])
-        accepted = {**proposal,"player_words":"가입할게","accepts":ev}
-        self.reject("scene",**args,promises=[{**proposal,"status":"fulfilled"}])
-        self.reject("scene",**args,promises=[{**accepted,"accepts":"earth:E0.1"}])
-        self.reject("scene",**args,promises=[{**accepted,"text":"대신 돈을 내겠다"}])
-        self.scene(promises=[accepted])
-        self.assertIn('"status":"open"',p.encode(p.view(self.path,"handoff")))
-
-    def test_audit_item_counter(self):
-        self.act("acquire", item="감자",evidence=[self.scene()])
-        req = self.request("refresh")
-        db = sqlite3.connect(self.path)
-        with db:
-            db.execute("UPDATE meta SET data=json_set(data,'$.next_item',1)")
+    def test_recovery(self):
+        old = self.state
+        s = p.apply(self.db, old, "req", scene())
+        self.assertEqual(s, p.apply(self.db, old, "req", scene()))
+        with self.assertRaises(p.Rejected):
+            p.apply(self.db, old, "stale", scene("new"))
+        self.assertEqual(p.view(str(self.db) + ".backup0")["version"], 0)
+        z = self.db.with_suffix(".zip")
+        b = self.db.with_name("b.db")
+        p.export_bundle(self.db, z)
+        p.import_bundle(z, b)
+        output = subprocess.check_output(
+            [sys.executable, "-X", "utf8", "playlife.py", "--db", str(b), "handoff"],
+            cwd=p.ROOT,
+        )
+        self.assertEqual(json.loads(output), self.q("handoff"))
+        db = sqlite3.connect(b)
+        db.execute("DELETE FROM receipts")
+        db.commit()
         db.close()
         with self.assertRaises(p.Rejected):
-            p.view(self.path,"verify")
-        with self.assertRaises(p.Rejected):
-            p.execute(self.path,req)
-        self.assertFalse(Path(str(self.path)+".backup2").exists())
+            p.view(b, "verify")
 
-    def test_audit_ledger_loss(self):
-        self.resolve("first")
-        db = sqlite3.connect(self.path)
-        with db:
-            db.execute("DELETE FROM claims")
-            db.execute("DELETE FROM ledger WHERE delta>0")
-            db.execute("UPDATE meta SET data=json_set(data,'$.points',0)")
+    def test_scale(self):
+        steps = []
+        for i in range(3000):
+            steps.extend(
+                [
+                    ("npc", dict(id=str(i), name=str(i))),
+                    (
+                        "note",
+                        dict(
+                            id=str(i),
+                            text="긴 사건 기록" * 10,
+                            known=[str(i)],
+                            importance=i % 5,
+                        ),
+                    ),
+                ]
+            )
+        self.act(*steps)
+        self.act(("summarize", dict(id="2999", summary="요약")))
+        start = time.perf_counter()
+        for _ in range(20):
+            self.assertLessEqual(len(p.encode(self.q("handoff")).encode()), 4096)
+            self.assertIn("요약", str(self.q("person", gm=True, id="2999")))
+        elapsed = time.perf_counter() - start
+        print("20 handoff + person:", round(elapsed, 3), "s")
+        self.assertLess(elapsed, 5)
+        self.assertEqual(self.q("event", id="2999")["text"], "긴 사건 기록" * 10)
+
+    def test_constraints_and_lineage(self):
+        self.act(scene(), ("learn", dict(event="dock", ability=skill)))
+        rid = self.start(
+            local, compatibility={"sea:echo": True}, constraints=["sea:echo"]
+        )
+        self.fail(("use", dict(id="sea:echo", basis="금지")))
+        self.act(
+            ("quest", dict(id="save", title="구조", condition="이송 완료")),
+            scene("save"),
+        )
+        claim = (
+            "achievement",
+            dict(event="save", basis="음파 없이 구조", constrained=["sea:echo"]),
+        )
+        self.assertEqual(self.act(("achievement", dict(claim[1], quest="save"))), 36)
+        self.assertEqual(self.q("achievements")[0][-1], 36)
+        self.assertIsNone(self.q("world")["ending"])
+        self.act(("scene", dict(id="dead", text="사망", damage=99)))
+        self.act(("enter", dict(work=work)))
+        self.assertNotEqual(rid, self.state["run"])
+        self.act(scene("save"))
+        self.fail(("achievement", dict(event="save", basis="다시")))
+        self.assertEqual(self.q()["points"], 36)
+        self.q("verify")
+
+    def test_craft_ban_and_balance(self):
+        self.start(local)
+        ore = self.act(
+            scene(),
+            (
+                "acquire",
+                dict(event="dock", item=dict(name="결정", grams=1200, special=True)),
+            ),
+        )
+        result = self.act(
+            ("craft", dict(event="dock", inputs=[ore], product=dict(name="장식")))
+        )
+        self.assertEqual(self.q("transfer", items=[result]), 6)
+        self.fail(("return", dict(items=[result])))
+        self.act(
+            *award("rescue"),
+            ("import_rule", dict(item=result, allowed=False, basis="격리")),
+            ("return", dict(items=[result])),
+        )
+        self.fail(
+            (
+                "revisit",
+                dict(
+                    run=next(r for r in self.q("runs") if r != "earth"), items=[result]
+                ),
+            )
+        )
+        self.assertIn(result, self.q("inventory"))
+
+    def test_upgrade_and_resources(self):
+        self.act(scene(), ("train", dict(event="dock", stat="집중", minutes=60)))
+        self.assertEqual(self.q()["effective"]["집중"], 6)
+        self.act(
+            ("resource", dict(id="공명", delta=2, maximum=2)),
+            ("learn", dict(event="dock", ability=skill)),
+        )
+        self.fail(
+            ("use", dict(id="sea:echo", basis="파동")),
+            ("use", dict(id="sea:echo", basis="고갈")),
+        )
+        self.assertEqual(self.q("world")["resources"]["공명"]["amount"], 2)
+        self.act(*award("a"), ("allocate", dict(stat="체력")))
+        self.assertEqual(self.q()["max_hp"], 34)
+        self.assertEqual(self.q()["body"]["hp"], 30)
+
+    def test_pending_bundle(self):
+        self.act(*award("a"), *award("b"))
+        result = self.act(("draw", dict(pool="고급")))
+        z = self.db.with_suffix(".zip")
+        p.export_bundle(self.db, z)
+        self.db = self.db.with_name("next.db")
+        p.import_bundle(z, self.db)
+        self.assertEqual(result, self.q()["pending"])
+        key = self.act(
+            (
+                "claim",
+                dict(
+                    id=result["id"],
+                    kind="item",
+                    spec=dict(name="지도", tier=result["tier"]),
+                ),
+            )
+        )
+        self.assertEqual(self.q("inventory")[key]["name"], "지도")
+        self.assertEqual(self.q()["points"], 10)
+
+    def test_observe(self):
+        self.act(
+            ("npc", dict(id="n", name="행인", hp_band="피로", stats={"체력": 8})),
+            scene(present=["n"]),
+        )
+        item = self.act(
+            (
+                "acquire",
+                dict(
+                    event="dock", item=dict(name="안경", consumable=True, observe=True)
+                ),
+            )
+        )
+        self.assertEqual(self.act(("observe", dict(id="n", item=item))), "피로")
+        self.fail(("observe", dict(id="n", item=item)))
+        self.assertNotIn("피로", str(self.q("handoff")))
+
+    def test_independent_runtime(self):
+        self.assertFalse((p.ROOT / "catalog.json").exists())
+        self.assertFalse((p.ROOT / "works.json").exists())
+        self.assertNotIn(
+            "tiers", json.loads((p.ROOT / "rules.json").read_text(encoding="utf8"))
+        )
+        self.assertEqual(self.q("abilities"), {})
+        self.assertFalse(self.q("shop"))
+        self.assertEqual(self.q("inventory"), {})
+        self.assertEqual(self.q("goals"), {})
+        self.assertEqual(self.q("timeline"), [])
+
+    def test_paid_edits_and_reentry(self):
+        self.act(*award("fund"))
+        self.act(("offers", dict(works=cards)))
+        self.act(("plans", dict(work=work, options=[hero])))
+        changes = dict(job="함대 사령관", value={"job": 3})
+        self.assertEqual(self.q("entry", work=work, edits=changes)["cost"], 15)
+        self.act(("enter", dict(work=work, edits=changes)))
+        rid = self.state["run"]
+        self.assertEqual(self.q()["points"], 5)
+        self.act(*award("salvage"), ("return", {}))
+        self.act(("inherit", dict(run=rid, id="sea:nav")))
+        self.act(("discard", dict(run=rid, confirm=self.q("loss", run=rid)["confirm"])))
+        self.act(("enter", dict(work=work)))
+        self.assertEqual(self.q("world")["profile"]["job"], "선장")
+        self.assertIn("sea:nav", self.q("abilities"))
+
+    def test_backup_state_corruption(self):
+        self.act(*award("rescue"))
+        db = sqlite3.connect(self.db)
+        db.execute("DELETE FROM claims")
+        db.commit()
         db.close()
         with self.assertRaises(p.Rejected):
-            p.view(self.path,"verify")
-
-    def test_zero_reward_claim_integrity(self):
-        self.resolve("second")
-        self.resolve("relic")
-        db = sqlite3.connect(self.path)
-        with db:
-            db.execute("DELETE FROM claims WHERE key='earth/relic'")
-        db.close()
+            self.q("verify")
         with self.assertRaises(p.Rejected):
-            p.view(self.path,"verify")
+            p.apply(self.db, self.state, "next", scene("next"))
 
-    def test_pending_damage_round_trip(self):
-        self.resolve("second")
-        self.resolve("relic")
-        self.act("equip_revival",item=next(iter(self.status()["inventory"])))
-        ev = self.scene(hazards=["치명상"])
-        self.reject("resolve",objective="first",evidence=[ev],method="신고",observation="접수")
-        archive = Path(self.tmp.name)/"pending.zip"
-        p.export_bundle(self.path,archive)
-        self.path = Path(self.tmp.name)/"restored.db"
-        p.import_bundle(archive,self.path)
-        self.assertEqual(self.status()["pending_injury"],ev)
-        basis = dict.fromkeys(("기술","상성","지형","정보","피로","준비"), "근거")
-        result = self.act("injury",damage=100,evidence=[ev],basis=basis)
-        self.assertTrue(result["result"]["revived"])
-        self.assertIsNone(self.status()["pending_injury"])
-        self.assertEqual(self.status()["inventory"],{})
-
-    def test_01_02_04_05_07_08_09_12_20_23_time_memory_law(self):
-        self.assertEqual(self.resolve("first")["paid"],20)
-        clock = self.status()["clock"]
-        self.accept_promise(promises=[{"id":"earth-meet","npc":"earth:N1","text":"저녁 약속",
-            "due":clock+60,"status":"open","player_words":"한 시간 뒤 만나자"}])
-        self.reject("enter",world="fake")
-        run = self.enter("harbor")
-        self.assertEqual(self.resolve("first")["paid"],30)
-        old = self.status()["points"]
-        self.accept_promise(promises=[{"id":"shift","npc":run+":N1","text":"교대",
-            "due":self.status()["clock"]+16000,"status":"open","player_words":"교대할게"}])
-        self.act("train",ability="매듭술",evidence=[self.scene(minutes=14400)])
-        self.assertEqual(self.status()["points"],old)
-        self.scene(hazards=["교전"],reason="교전 지속")
-        self.reject("return")
-        self.scene(reason="추격 종료 및 엄폐")
-        self.leave()
-        self.assertEqual(self.status()["clock"],clock)
-        self.act("inherit",run=run,ability="매듭술")
-        self.assertEqual(self.status()["abilities"]["매듭술"]["mastery"],2)
-        self.act("allocate",stat="체력")
-        self.assertEqual(self.status()["body"]["stats"]["체력"],6)
-        self.forget(run)
-        run2 = self.enter("harbor")
-        self.assertNotEqual(run,run2)
-        self.assertNotIn("교대",p.encode(p.view(self.path,"handoff")))
-        self.assertEqual(self.resolve("first")["paid"],0)
-        self.leave()
-        self.forget(run2)
-        self.enter("salt")
-        self.reject("use",ability="수막",evidence=[self.scene()])
-        self.assertEqual(self.status()["points"],30)
-
-    def test_03_06_10_11_21_22_ending_and_constraints(self):
-        self.resolve("first")
-        self.resolve("second")
-        run = self.enter("harbor")
-        self.resolve("first")
-        self.leave()
-        self.act("inherit",run=run,ability="수막")
-        self.act("inherit",run=run,ability="매듭술")
-        self.forget(run)
-        self.reject("enter",world="salt",constraints=["마력"],host_consent=True)
-        run = self.act("enter",world="harbor",constraints=["마력"],host_consent=True)["run"]
-        self.assertEqual(self.resolve("first")["paid"],0)
-        self.reject("use",ability="수막",evidence=[self.scene()])
-        eid = self.scene("second",constraint_checks={"마력":"수막 없이 수문 세 곳을 유지했다"})
-        offer_before = p.view(self.path,"candidates")["id"]
-        ended=self.act("resolve",objective="second",evidence=[eid],method="수문 유지",
-                       observation="만조 통과",constrained=["마력"])["result"]
-        self.assertTrue(ended["ending"])
-        self.assertEqual(ended["paid"],72)
-        self.assertEqual(p.view(self.path,"candidates")["id"],offer_before+1)
-        self.leave()
-        self.assertEqual(self.status()["slots"]["used"],1)
-        self.act("revisit",run=run)
-        self.assertEqual(self.resolve("second")["paid"],0)
-        self.leave()
-        self.forget(run)
-        self.assertEqual(self.status()["slots"]["used"],0)
-
-    def test_13_idempotency_concurrency_and_stale(self):
-        self.resolve("first")
-        req = self.request("draw",pool="일반")
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(pool.map(lambda _:p.execute(self.path,req,seed=19),range(2)))
-        self.assertEqual(results[0],results[1])
-        self.assertEqual(self.status()["points"],10)
-        self.assertEqual(p.view(self.path,"receipt",request_id=req["request_id"]),results[0])
-        self.assertEqual(p.view(self.path,"latest")["receipt"],results[0])
-        with self.assertRaises(p.Rejected):
-            p.execute(self.path,{**req,"args":{"pool":"고급"}})
-        with self.assertRaises(p.Rejected):
-            p.execute(self.path,{**req,"request_id":"stale"})
-        self.assertEqual(self.status()["points"],10)
-
-    def test_26_mixed_transfer_rollback_and_vault(self):
-        run=self.enter("harbor")
-        ids={}
-        for name,grams in [("상자",0),("감자",0),("조수결정",1200)]:
-            ids[name]=self.act("acquire",item=name,grams=grams,evidence=[self.scene()])["result"]["item"]
-        self.act("pack",item=ids["감자"],container=ids["상자"])
-        self.act("pack",item=ids["조수결정"],container=ids["상자"])
-        before=self.status()
-        self.reject("return",items=[ids["상자"]])
-        self.assertEqual(self.status(),before)
-        self.resolve("first")
-        self.act("vault",items=[ids["상자"]])
-        self.assertEqual(self.status()["points"],24)
-        self.leave()
-        self.act("vault",items=[ids["상자"]],withdraw=True)
-        self.assertEqual(self.status()["points"],24)
-        self.assertEqual(len(self.status()["inventory"]),3)
-        self.act("revisit",run=run,items=[ids["상자"]])
-        self.assertEqual(self.status()["points"],18)
-
-    def test_24_death_and_revival(self):
-        run=self.enter("harbor")
-        basis={k:"현장 근거" for k in ("기술","상성","지형","정보","피로","준비")}
-        offer = p.view(self.path,"candidates")
-        self.act("injury",damage=999,evidence=[self.scene()],basis=basis)
-        self.assertEqual(self.status()["run"],"earth")
-        after=p.view(self.path,"candidates")
-        self.assertEqual(after["id"],offer["id"])
-        self.assertEqual([(c["id"],c["plan"]) for c in after["cards"]],
-                         [(c["id"],c["plan"]) for c in offer["cards"]])
-        self.assertNotEqual(self.enter("harbor"),run)
-        self.leave()
-        self.resolve("first")
-        self.resolve("second")
-        self.resolve("relic")
-        relic=next(i for i,d in self.status()["inventory"].items() if d["name"]=="귀명석")
-        self.act("equip_revival",item=relic)
-        self.assertTrue(self.act("injury",damage=999,evidence=[self.scene()],basis=basis)["result"]["revived"])
-        self.assertEqual(self.status()["body"]["hp"],1)
-        self.act("injury",damage=999,evidence=[self.scene()],basis=basis)
-        self.assertTrue(self.status()["terminated"])
-        self.reject("refresh")
-
-    def test_14_25_summon_observation_privacy(self):
-        self.resolve("first")
-        run=self.enter("harbor")
-        ev=self.scene(facts=[{"text":"PRIVATE-PLAN","kind":"보완 설정","confirmed":True,
-                              "known":[run+":N1"],"public":False}])
-        self.act("contract",npc=run+":N1",purpose="매듭 지원",risk="안전 실습",evidence=[ev],consent=True)
-        self.leave()
-        self.act("summon",contract=run+":N1",purpose="매듭 지원",risk="안전 실습",consent=True)
-        self.reject("summon_act",consent=True,observation="한계 초과",evidence=[self.scene()],
-                    ability="매듭술",effort={"체력":999})
-        self.act("summon_act",consent=True,observation="지구에서 로프를 보았다.",evidence=[self.scene()],ability="매듭술")
-        self.scene(minutes=30)
-        self.reject("summon",contract=run+":N1",purpose="매듭 지원",risk="안전 실습",consent=True)
-        self.reject("observe",npc="earth:N1",item="no-item")
-        self.assertNotIn("private_stats",p.encode(p.view(self.path,"handoff")))
-        lens=self.act("buy",item="관측 렌즈")["result"]["item"]
-        result=self.act("observe",npc="earth:N1",item=lens)["result"]
-        self.assertIn(result["hp_band"],["높음","중간","낮음"])
-        self.act("revisit",run=run)
-        self.assertNotIn("PRIVATE-PLAN",p.encode(p.view(self.path,"handoff")))
-        self.assertIn("로프",p.encode(p.view(self.path,"handoff")))
-
-    def test_backup_export_subprocess_and_corruption(self):
-        self.resolve("first")
-        archive=Path(self.tmp.name)/"backup.zip"
-        p.export_bundle(self.path,archive)
-        restored=Path(self.tmp.name)/"restored.db"
-        p.import_bundle(archive,restored)
-        output=subprocess.check_output([sys.executable,"-X","utf8",str(p.ROOT/"playlife.py"),
-                                          "--db",str(restored),"handoff"])
-        self.assertEqual(json.loads(output),p.view(self.path,"handoff"))
-        with self.assertRaises(p.Rejected):
-            p.import_bundle(archive,restored)
-        broken=Path(self.tmp.name)/"broken.db"
-        broken.write_bytes(b"damaged")
-        with self.assertRaises((sqlite3.Error,p.Rejected)):
-            p.view(broken,"verify")
-        with self.assertRaises(p.Rejected):
-            p.create(broken,"bad")
-        self.assertEqual(broken.read_bytes(),b"damaged")
-
-    def test_rollback_failure_injected(self):
-        from unittest.mock import patch
-        self.resolve("first")
-        req=self.request("draw",pool="일반")
-        old=self.status()
-        original=p.Game.do_draw
-        def failed_after_draw(game, pool):
-            original(game,pool)
-            raise RuntimeError("injected after debit and draw")
-        with patch.object(p.Game,"do_draw",failed_after_draw):
-            with self.assertRaises(RuntimeError):
-                p.execute(self.path,req)
-        self.assertEqual(self.status(),old)
-
-    def test_settings_and_pagination(self):
-        for i in range(12):
-            self.scene(facts=[{"text":"관련 공개 기록 "+str(i),"kind":"관찰","confirmed":True,
-                               "known":["earth:N1"],"public":True}])
-        self.assertLessEqual(p.byte_size(p.view(self.path,"handoff")),4096)
-        self.assertEqual(p.slot_limit({"level":5}),1)
-        self.assertEqual(p.slot_limit({"level":6}),2)
-        self.assertEqual(p.slot_limit({"level":1000}),5)
-
-    def test_two_worlds_and_revisit_with_owned_dormant_magic(self):
-        self.resolve("first")
-        self.resolve("second")
-        for n in range(13):
-            key = "earthtask" + str(n)
-            condition = "독립된 구조 사건 조건 " + str(n)
-            self.act("register_objective",objective=key,title="구조 사건 "+str(n),condition=condition,
-                     prereq=[],cause=[self.scene()])
-            ev=self.scene(objective_checks={key:condition})
-            self.act("resolve",objective=key,evidence=[ev],method="구조",observation="조건 충족")
-        self.assertEqual(self.status()["slots"]["limit"],2)
-        run=self.enter("harbor")
-        self.resolve("first")
-        self.accept_promise(promises=[{"id":"shift","npc":run+":N1","text":"내일 교대",
-            "due":self.status()["clock"]+1440,"status":"open","player_words":"내일 교대할게"}])
-        self.leave()
-        self.act("inherit",run=run,ability="수막")
-        other=self.enter("salt")
-        self.assertFalse(self.status()["abilities"]["수막"]["usable"])
-        self.reject("use",ability="수막",evidence=[self.scene()])
-        self.leave()
-        self.act("revisit",run=run)
-        self.assertTrue(self.status()["abilities"]["수막"]["usable"])
-        self.assertIn("내일 교대",p.encode(p.view(self.path,"handoff")))
-        self.assertNotEqual(run,other)
-
-    def test_background_quote_refresh_and_craft(self):
-        self.resolve("first")
-        old=p.view(self.path,"candidates")
-        self.act("refresh")
-        new=p.view(self.path,"candidates")
-        self.assertNotEqual({c["id"] for c in old["cards"]}, {c["id"] for c in new["cards"]})
-        self.assertEqual(self.status()["points"],5)
-        # 동일 목록과 배경 재조회 시 고정
-        self.assertEqual(new,p.view(self.path,"candidates"))
-        self.resolve("second")
-        card=new["cards"][0]
-        base=card["plan"]
-        plan=next(x for x in card["backgrounds"] if x!=base)
-        q=p.view(self.path,"entry_quote",world=card["id"],plan=plan,host_consent=True)
-        self.assertEqual(q["cost"],5*sum(base[k]!=plan[k] for k in base))
-        before=self.status()["points"]
-        self.act("enter",world=card["id"],plan=plan,host_consent=True)
-        self.assertEqual(self.status()["points"],before-q["cost"])
-        item=self.act("acquire",item="감자",evidence=[self.scene()])["result"]["item"]
-        crafted=self.act("craft",inputs=[item],product="상자",evidence=[self.scene()])["result"]["item"]
-        self.assertNotIn(item,self.status()["inventory"])
-        self.assertIn(crafted,self.status()["inventory"])
-
-    def test_handoff_unrelated_timeline_sizes(self):
-        sizes=[]
-        for count in (1,10,100):
-            path=Path(self.tmp.name)/("timeline"+str(count)+".db")
-            p.create(path,"검증",seed=42)
-            state=p.view(path,"status")
-            req={"campaign":state["campaign"],"run":"earth","expected_version":0,"request_id":"scene",
-                 "action":"scene","args":{"place":"대피소","text":"한별이 기다린다.","minutes":0,
-                  "present":["earth:N1"],"hazards":[],"reason":"안전",
-                  "facts":[{"text":"무관한 기록 "+str(i),"kind":"관찰","confirmed":True,
-                            "known":[],"public":True} for i in range(count)]}}
-            p.execute(path,req,backup=False)
-            handoff=p.view(path,"handoff")
-            sizes.append(p.byte_size(handoff))
-            self.assertNotIn("무관한 기록",p.encode(handoff))
-        self.assertEqual(sizes,[sizes[0]]*3)
-        print("엔진 인계 UTF-8 바이트, 연표 1/10/100:",sizes)
-
-    def test_handoff_archives_and_budget(self):
-        sizes=[]
-        bodies=[]
-        for n in range(1,101):
-            for action,args in [("enter",{"world":"harbor","host_consent":True}),("return",{})]:
-                result=p.execute(self.path,self.request(action,**args),backup=False)
-                if action=="enter":
-                    rid=result["run"]
-            quote=p.view(self.path,"discard_quote",rid=rid)
-            p.execute(self.path,self.request("discard",run=rid,confirm=quote["confirm"]),backup=False)
-            if n in (1,10,100):
-                doc=p.view(self.path,"handoff")
-                sizes.append(p.byte_size(doc))
-                doc.pop("version")
-                bodies.append(p.encode(doc))
-                self.assertEqual(p.view(self.path,"history")["archived_count"],n)
-        self.assertEqual(bodies,[bodies[0]]*3)
-        print("엔진 인계 UTF-8 바이트, 폐기 회차 1/10/100:",sizes)
-        self.scene(text="🌊"*1000)
-        page=0
-        all_records=[]
-        while page is not None:
-            doc=p.view(self.path,"handoff",page=page)
-            self.assertLessEqual(p.byte_size(doc),4096)
-            all_records.extend(doc["records"])
-            page=doc["next"]
-        chunks=[r for r in all_records if r.get("fragment_of")==0]
-        self.assertEqual(json.loads("".join(r["json_fragment"] for r in chunks))["scene"]["text"],"🌊"*1000)
-
-    def test_hidden_discovery_npc_and_contract_discard(self):
-        run=self.enter("harbor")
-        self.reject("discover",observation="마모와 기록 누락",evidence=[self.scene()])
-        ev=self.scene(text="현장 조사 중 마모와 기록 누락을 확인했다.")
-        self.assertIn("discovered",self.act("discover",observation="마모와 기록 누락",evidence=[ev])["result"])
-        npc=self.act("introduce",name="연수",role="연구자",public_motive="원인 조사",
-                     stats={"체력":9,"기민":7,"집중":8},abilities=["매듭술"],evidence=[ev])["result"]["npc"]
-        scene=self.scene(present=[npc])
-        self.act("contract",npc=npc,purpose="연구",risk="낮음",evidence=[scene],consent=True)
-        self.leave()
-        self.act("summon",contract=npc,purpose="연구",risk="낮음",consent=True)
-        self.forget(run)
-        self.reject("summon",contract=npc,purpose="연구",risk="낮음",consent=True)
-
-    def test_draw_duplicate_high_pool_and_cli(self):
-        self.resolve("first")
-        self.resolve("second")
-        first=self.act("draw",pool="일반")["result"]
-        second=self.act("draw",pool="일반")["result"]
-        self.assertEqual(first["ability"],second["ability"])
-        self.assertTrue(second["duplicate"])
-        self.assertGreater(second["dust"],0)
-        run=self.enter("harbor")
-        self.resolve("first")
-        self.leave()
-        self.assertEqual(self.status()["points"],60)
-        result=self.act("draw",pool="고급")["result"]
-        self.assertIn(result["tier"],p.TIERS)
-        self.assertEqual(self.status()["points"],20)
-        exe=[sys.executable,"-X","utf8",str(p.ROOT/"playlife.py")]
-        example_dir=Path(self.tmp.name)/"examples"
-        example=example_dir/"demo.db"
-        output=subprocess.check_output([*exe,"--db",str(example),"example"])
-        self.assertEqual(json.loads(output)["run"],"earth")
-        output=subprocess.check_output([*exe,"--db",str(example),"verify"])
-        self.assertTrue(json.loads(output)["ok"])
-        no_file=Path(self.tmp.name)/"no-save.db"
-        result=subprocess.run([*exe,"--db",str(no_file),"handoff"],capture_output=True)
-        self.assertEqual(result.returncode,2)
-        self.assertFalse(no_file.exists())
-
-
-if __name__=="__main__":
-    unittest.main()
+    def test_promise_and_secret(self):
+        rid = self.start()
+        self.act(
+            ("npc", dict(id="a", name="청자")),
+            scene(present=["a"]),
+            ("promise", dict(id="tomorrow", npc="a", text="내일 다시 만난다")),
+            ("note", dict(id="hidden", text="비밀", public=False)),
+        )
+        self.assertIn("비밀", str(self.q("timeline", gm=True)))
+        self.assertNotIn("비밀", str(self.q("timeline")))
+        self.act(("return", {}))
+        self.assertIn("tomorrow", self.q("loss", run=rid)["promises"])
+        self.act(("revisit", dict(run=rid)))
+        self.act(
+            scene("next", minutes=1440, present=["a"]),
+            ("close_promise", dict(id="tomorrow", event="next")),
+        )
+        self.assertFalse(self.q("promises"))

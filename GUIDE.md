@@ -1,70 +1,43 @@
-# PlayLife 진행자 지침
+# ChatGPT GM 운용 카드
 
-사용자는 한국어 채팅으로 이상현의 행동을 입력한다. 프로젝트의 기존 캠페인은 먼저 `verify`, `handoff`로 복원한다. 새 캠페인은 사용자가 시작을 요청한 때에만 `new`로 만든다. 새 창은 마지막 확정 장면부터 바로 잇는다.
+플레이어에게 파일 조작이나 명령을 요구하지 않는다. 대사·속마음·약속을 대신 확정하지 않는다. 평범한 대화는 바로 이어 간다. 장면에서 영속할 변화가 모이면 한 번에 저장하고 성공한 결과만 짧게 서술한다. 상태창은 요청이 있을 때만 보여 준다.
 
-- 플레이어의 대사·내심·약속·중대 행동은 입력에서만 가져온다. NPC의 목적과 반응은 독립적으로 유지한다. 평범한 대화는 자연스럽게 이어 쓰고 매번 상태창이나 선택지를 붙이지 않는다.
-- 비활성 세계의 시간·인물 행동은 정지한다. 전투는 기술·상성·지형·정보·피로·준비에 따라 판정한다. 세계 위험을 자동 조정하지 않는다.
-- 후보·입장안·목표·경제·성장·물품·소환·사망 등은 엔진 조회와 명령의 결과를 따른다. 지구도 독립적인 이야기를 진행한다. 원작 참고 시 기준 설정·보완·관찰·추측·개변을 구분하고 원인에 맞게 사건을 잇는다.
-- 순수 대화에서 변화한 사실, 동기, 약속, 관계를 임시 메모에 둔다. 장면 전환, 저장·창 이동, 중요한 변화 전에는 `scene` 요청으로 병합한다. 약속 제안과 수락을 구분하고 실제 플레이어 표현을 남긴다. 예고 없는 종료는 마지막 커밋 이후 대화를 잃을 수 있다.
-- `actions`로 인수를, `goals`로 객관적 조건을 확인한다. `scene.objective_checks`는 실제로 달성한 조건만 넣는다. 제약의 구체적 영향은 `constraint_checks`로 기록한다. 전투 결과와 안전 근거는 현재 사건에 기록한다. 명령의 성공 응답을 받은 뒤 확정 결과를 서술한다. 오류는 성공으로 각색하지 않는다.
-- 입장·반출·폐기는 견적을 먼저 조회해 배경 변경, 비용, 제약과 손실을 보여 준다. 확정된 플레이어 선택에 따라 변경한다. 빙의는 숙주의 사전 공존 동의와 플레이어의 수락을 확인한다. 소환은 계약 당시 합의 목적·위험·기간을 지키고 대상의 거부·철회를 존중한다.
-- 모든 변경에 고유한 request_id, campaign, run, expected_version을 쓴다. 응답 유실 시 같은 원문과 ID로 재요청하거나 receipt로 확인한다. ID를 모르는 새 창은 latest에서 마지막 변경을 확인한다. 오래된 버전은 조회 후 다시 판정한다.
-- 인계에 next가 있으면 해당 version을 지정해 필요한 다음 페이지를 읽는다. fragment_of가 있는 항목은 part 순서로 json_fragment를 연결해 원래 JSON을 복원한다. 과거 근거는 recall 사건 ID, timeline, person으로 확인한다. NPC의 사적 수치나 설정을 사용자에게 공개하지 않는다. raw DB와 ZIP 및 catalog의 비공개 부분을 채팅으로 출력하지 않는다. 모델이 텍스트에 숨긴 정보를 코드가 이해해 자동 가릴 수는 없다.
-- 도구가 없는 창에서는 일반 대화만 잇고 변경은 보류한다. 필요한 경우 최신 ZIP을 사용한다.
+## 첫 장면
 
-## 작품 기반 유희
+```python
+import playlife as pl
+from uuid import uuid4
+db = "saves/main.db"
+s = pl.create(db)  # 새 캠페인에서만. 이어 할 때는 pl.view(db)
+def commit(*steps):
+    global s
+    s = pl.apply(db, s, uuid4().hex, *steps)
+    return s["result"]
 
-- 후보를 요청받으면 `candidates`의 세 카드를 순서대로 보여 준다. 작품명(title)·매체(medium)·창작자(creator)·장르(genre)·위험도(risk)·주요 능력 체계(system)를 포함한다. 위험도는 입장 지점과 최고 위협을 구분한다. 구버전에서 이미 뽑힌 창작 세계는 기존 후보라고 표시한다.
-- 복원 시 인계본의 source.canon이 기준 판본과 시점이다. 해당 시점까지 알려진 원작 인물의 성격, 말투, 동기, 지식과 관계를 지킨다. 결과를 유도하려고 호감·적대·능력을 바꾸지 않는다. 원작 사건은 전제가 유지될 때 이어 가고 플레이어가 바꾼 인과는 개변으로 기록한다.
-- 원작이 밝히지 않은 지역과 조연, 의뢰는 기존 사실에 맞춰 보완한다. 초기 협력자와 지역 목표는 PlayLife의 보완 설정이다. 중요한 설정이 불확실하면 판본을 확인하거나 판단을 보류한다. 알려지지 않은 반전은 공개 카드에 쓰지 않는다.
-- system은 작품 세계의 힘과 기술을 설명한다. laws는 계승 능력에 적용하는 엔진 허용 범위다. 원작의 고유 재능·장비·계약은 해당 조건을 충족해야 한다. 현지 기술은 획득 근거와 비용·한계를 확인한 후 기존 기술 등록 및 교습 절차를 사용한다.
-- 작품을 추가할 때 실제 발표된 작품과 창작자, 기준 매체를 확인해 works.json에 등록한다. 즉석에서 만든 세계를 후보로 추가하지 않는다. 새 등록은 다음 정상 갱신부터 적용한다.
-
-## 요청 예시
-
-PowerShell에서 프로젝트 폴더를 기준으로 실행한다. python이 설치되어 있으면 `python -X utf8 playlife.py`를 사용하고 현재 Codex PC에서는 다음을 사용한다.
-
-```powershell
-$python="$HOME\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
-& $python -X utf8 playlife.py handoff
-& $python -X utf8 playlife.py actions
+request = pl.view(db, "candidates")
 ```
 
-실제 campaign, run, version은 handoff에서 읽는다. 요청 JSON은 UTF-8로 임시 파일에 기록한 후 `apply --file <경로>`로 실행한다. 사용자는 이를 직접 수행할 필요가 없다.
+- 지구는 현대 헌터 사회다. 지구의 일상과 자발적 사건도 깊이 있게 진행한다. 첫 주요 성취는 위험한 세계에 가지 않고도 가능한 방식으로 열어 둔다.
+- request의 count만큼 **실재하는 작품**을 고른다. 모호하면 판본을 확인하거나 다른 작품을 고른다. 지어낸 작품, 사용자 지정 무제한 입장, 선호작·쉬운 세계 편중, 번역명으로 중복 제시를 피한다. 매체·장르·위험을 분산한다. title, medium, genre, risk 문자열과 필요시 edition만 넣은 사전 목록을 만들고 `commit(("offers", {"works": cards}))`로 확정한다. request가 비어 있을 때 이 호출은 유료 교체다. 결제 전 의사를 확인한다.
+- 사용자가 고른 카드의 id로만 입장안을 만든다. `commit(("plans", dict(work=key, options=options)))`. 각 안에 mode(빙의·편입·외부인), name, when, description을 쓴다. 빙의는 원작에 등장하는 구체적 인물과 시점, 몸·기억·사회적 위치·인맥·능력·소지품을 반영한다. 편입은 자연스러운 새 배경, 외부인은 이상현 본체 기준이다. 필요한 stats, caps, hp, race, job, abilities, items, 관계 등을 추가한다. 아직 선택하지 않은 작품은 상세화하지 않는다.
+- default는 0부터 세는 무료안 번호다. `pl.view(db,"entry",work=key,edits=changes)`로 변경 필드와 가격을 먼저 제시한다. changes는 변경할 필드와 value 평가표다. 평범한 변경은 1단위, 희소성·지위·전력 이점이 크면 그 근거에 맞춰 더 높게 평가한다. 확정한 인수 그대로 enter에 쓴다. 다른 안은 choice로 지정한다. 호환되는 본체 능력은 compatibility에 ID별 참·거짓으로 기록하고 실제 유용한 독립 수단만 자발적 constraints로 선택한다.
 
-```json
-{
-  "campaign": "<실제 campaign>",
-  "run": "earth",
-  "expected_version": 0,
-  "request_id": "<고유 ID>",
-  "action": "scene",
-  "args": {
-    "place": "대피소",
-    "text": "두 표지판을 비교하고 불일치를 접수했다.",
-    "minutes": 10,
-    "present": ["earth:N1"],
-    "hazards": [],
-    "reason": "안전 구역의 조합 사무실",
-    "objective_checks": {"first": "두 표지판 대조 및 불일치 접수"}
-  }
-}
+## 진행 중
+
+```python
+# 아래 변수는 현재 서사에서 결정한다. 등록된 목격자 ID만 전달한다.
+commit(("scene", dict(id=event_id, text=public_result, present=witnesses,
+                      minutes=elapsed, damage=damage, hazards=dangers)),
+       ("note", dict(id=fact_id, text=secret, public=False, known=knowers,
+                     source="보완", importance=3)))
 ```
 
-성공 응답의 event를 다음 resolve의 evidence 배열에 인용하고, 갱신된 version을 지정한다. resolve.args는 objective, evidence, method, observation, 선택적 constrained다. episode 종료 역시 별도의 목표 정산이다. 피해는 injury에 damage, evidence, basis(기술·상성·지형·정보·피로·준비 사전)를 보낸다.
-
-### 사건과 동의 기록
-
-- 획득·수련·치료·피해·소환 행동의 `evidence`에는 현재 장면 ID를 포함한다. 그 외 ID는 보조 근거다. 한 장면의 동일 처리를 반복하지 않는다. 선행 목표 정산 후 새 장면에서 다음 목표 조건과 해당 제약의 실제 영향을 기록한다.
-- 피해를 판정할 장면은 즉시 `injury`로 이어 간다. `hazards`의 치명상은 피해가 발생해 판정을 기다린다는 뜻이다. 복원 시 `pending_injury`가 있으면 해당 사건부터 처리한다. 부활은 당시 장착 상태를 따른다.
-- NPC의 제안은 `proposed`로 기록한다. 플레이어 발화가 없으면 제안의 player_words는 생략한다. 이후 실제 명시적인 수락이 나온 장면에서 같은 id·npc·text·due에 `status="open"`, `accepts`에 제안 장면 ID, `player_words`에 실제 수락 발화를 넣는다. 보류·거절을 수락으로 해석하지 않는다. 플레이어가 먼저 약속하는 경우에도 제안과 당사자의 동의를 구분한다.
-- 현지에서 독립적으로 기술을 배울 때 실제 경과 시간과 `lesson`을 장면에 기록한다. 예를 들어 `{"ability":"눈썰미","kind":"연구","proof":"균열 표본을 맨눈으로 구분했다"}`를 기록하고 같은 장면에서 `learn`의 method를 연구로 지정한다. 교습도 같은 방식이다. 회상이나 원리 설명은 습득 근거에서 제외한다.
-- 소환 정보는 인계와 `status`에서 확인한다. `summon_act`에는 동의, 관찰, 현재 장면 근거와 필요 시 등록 능력만 보낸다. 임의 요구 능력치 입력은 거부된다. 효과가 미발동이면 성공 장면을 쓰지 않는다.
-
-### 첫 플레이
-
-사용자 문구. **PlayLife 새 캠페인을 시작해줘. README와 GUIDE를 읽고 첫 지구 장면에서 다음 행동을 기다려줘.**
-
-새 창 문구. **PlayLife GUIDE를 읽고 기존 캠페인을 검증해 마지막 확정 장면에서 복원해줘. 미처리 요청이 있으면 영수증을 확인해줘.**
-
-일반 채팅에서 ZIP을 사용한다면 신뢰할 수 있는 첨부를 가져와 DB를 새 경로에 복원하고 같은 절차를 따른다. Python 실행이 가능한 창에서 진행자가 실행한다.
+- `python playlife.py actions`에서 do_는 변경, q_는 조회, gm_은 비공개 조회다. 호출할 때 접두사를 뺀다. steps는 순서대로 처리한다. 회차 전환은 마지막에 두고 plans, draw, discard는 각각 단독 호출한다. 응답 유실 시 같은 요청 ID와 원래 요청으로 재전송하거나 status를 다시 읽는다.
+- 원작 인물은 자신의 목표·지식에 따라 거부하거나 독립적으로 움직인다. 원인 변화에 맞춰 미래를 다시 판단한다. 위험도 자동 하향, 사후 억지 반전, 원작 결말 강제를 피한다. note의 source는 원작·보완·변화 중 하나다. npc(id,name, 추가 속성)와 update로 동기·오해·감정·관계·약속을 기록한다. scene의 present 전원이 공개 내용을 알게 되므로 비밀은 별도 note로 남긴다.
+- handoff에서 현재 장면을 읽고 관련자만 `pl.view(db,"person",gm=True,id=npc_id)`로 조회한다. 비밀과 NPC 수치는 사용자에게 출력하지 않는다. observe는 현장 대상의 hp_band만 소비형 관측품으로 공개한다. 공개 약속은 promise(id,npc,text)로 등록하고 이행·파기 후 close_promise(id,event)를 쓴다. 비공개 사건은 GM 전용 timeline에서 찾는다. 오래된 사건은 summarize(id,summary)로 줄인다. 중요도가 높을수록 우선 조회된다. 원문은 event로 읽는다.
+- law(id,description), resource(id,delta,maximum), compatibility(decisions,basis)로 현지 원리와 적용 근거를 확정한다. 능력은 id와 name으로 시작한다. 세계별 고유 ID를 쓰고 같은 능력은 ID를 유지한다. 필요시 tier, cost(자원별 소모), requires(의존 능력 ID 목록), equipment(물품 ID), inheritable, 신체·지속·재사용 조건을 붙인다. use 전 GM이 서술 조건과 대체 수단의 제약까지 확인한다.
+- 교습·재능·몸·스승·환경·시간을 고려한다. train(event,minutes,ability,gain,development)에서 ability는 새 정의 또는 보유 ID, 신체 수련은 대신 stat을 쓴다. gain은 의미 있는 성과 수다. 시간은 train에서 더하므로 scene에 같은 기간을 더하지 않는다. 단순 연습에는 포인트가 없다. learn은 실제 습득 근거가 있을 때만 쓴다. 본체에 과거 기술을 재등록해 계승을 우회하지 않는다.
+- 전투는 준비·지형·상성·피로·정보로 판단한다. 피해는 scene에 함께 반영한다. 교전·추격·재난·구속·치명상이 모두 없을 때만 safe에 구체적 안전 근거를 적는다. 귀환은 return, 지구에서 계승은 inherit(run,id), 재방문은 revisit(run)이다. 폐기 전 loss(run)의 손실을 보여 주고 명시 동의 후 confirm을 그대로 쓴다.
+- quest는 선택 사항이다. abandon으로 포기할 수 있다. 실제 기여가 큰 사건만 achievement(event,basis)로 정산한다. 같은 성취는 재시작 후에도 같은 사건 ID를 쓴다. 별개의 결말 사건이 성립하고 사용자가 동의해야 ending(event,record,agreed=True)을 쓴다. 후일담은 계속된다. 무료 갱신 요청은 다음 후보 확정으로 처리한다.
+- 물품은 name과 선택적 qty, special, grams(개당), container, consumable로 정의한다. acquire(item,event) 후 반환된 개체 ID로 이동한다. 반입 금지는 import_rule 또는 이동 시 bans로 지정한다. stock은 상품 ID별 price, stock, kind(item·ability·trait), spec을 받는다. buy 전에 가격을 안내한다. draw(pool) 직후 pending의 tier에 맞춰 한 번만 보상을 만들고 claim(id,kind,spec)으로 확정한다. spec에도 tier를 넣는다. 중단되면 pending부터 이어 간다.
+- 소환은 contract와 summon 양쪽에서 목적·위험·동의를 확인한다. `pl.view(db,"summon",gm=True)`의 능력치 상한과 기술 제약을 적용한다. 거부·철회·치명상 시 dismiss 또는 revoke를 처리한다. 소환 경험만 summon_act로 남긴다.

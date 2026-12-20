@@ -1,0 +1,961 @@
+{
+  "version": 1,
+  "worlds": {
+    "earth": {
+      "name": "현대 지구",
+      "genre": "헌터·일상",
+      "risk": "낮음 / 던전 사망",
+      "laws": [
+        "물리",
+        "마력",
+        "공간"
+      ],
+      "prep": "구조대 연락",
+      "entry": "안전한 지구, 빈 슬롯",
+      "place": "대피소",
+      "npc": {
+        "name": "한별",
+        "role": "구조대 연락관",
+        "motive": "안전한 대피와 주민 보호",
+        "known": "근무지와 현지 위험을 안다.",
+        "private_stats": {
+          "체력": 9,
+          "기민": 7,
+          "집중": 8
+        },
+        "hp": 42
+      },
+      "backgrounds": [
+        {
+          "type": "현지 편입",
+          "job": "견습",
+          "talent": "매듭술"
+        },
+        {
+          "type": "외부인",
+          "job": "없음",
+          "talent": "없음"
+        },
+        {
+          "type": "빙의",
+          "job": "협력자",
+          "talent": "균형 감각"
+        },
+        {
+          "type": "현지 편입",
+          "job": "견습",
+          "talent": "균형 감각"
+        }
+      ],
+      "training": [
+        "매듭술",
+        "균형 감각",
+        "수막",
+        "잔향 청취",
+        "공간 직관",
+        "단층 도약"
+      ],
+      "objectives": {
+        "first": {
+          "title": "대피로 확인",
+          "condition": "두 표지판 대조 및 불일치 접수",
+          "points": "earth_first",
+          "xp": 50,
+          "prereq": [],
+          "grant": []
+        },
+        "second": {
+          "title": "실종자 위치 전달",
+          "condition": "실종자 두 명의 위치를 구조대에 전달",
+          "points": "milestone",
+          "xp": 50,
+          "prereq": [],
+          "ending": false,
+          "grant": []
+        },
+        "relic": {
+          "title": "귀명석 구조",
+          "condition": "던전 붕괴 속 희귀 광맥에서 구조대와 귀명석 회수",
+          "points": null,
+          "xp": 0,
+          "prereq": [
+            "second"
+          ],
+          "item": "귀명석",
+          "grant": []
+        }
+      },
+      "hidden": {
+        "cause": "대피로 표지 개정본의 배포 누락",
+        "clue": "서로 다른 도면 개정일",
+        "trigger": "안내도 기록 대조"
+      },
+      "threat": "현지 위험 고정",
+      "forbidden_items": [],
+      "resources": [
+        "물"
+      ],
+      "version": 1,
+      "lineage": "earth",
+      "host_contract": "현지 협력자가 공존과 분리 귀환에 사전 동의했으며 독립 의사와 공유 범위를 유지한다."
+    },
+    "harbor": {
+      "name": "유리항",
+      "genre": "해양 판타지",
+      "risk": "낮음 / 도시 침수",
+      "laws": [
+        "물리",
+        "마력"
+      ],
+      "prep": "로프와 수위표",
+      "entry": "안전한 지구, 빈 슬롯",
+      "place": "북문 밖 쉼터",
+      "npc": {
+        "name": "다온",
+        "role": "수문지기",
+        "motive": "동생의 첫 야간 근무를 돕기",
+        "known": "근무지와 현지 위험을 안다.",
+        "private_stats": {
+          "체력": 9,
+          "기민": 7,
+          "집중": 8
+        },
+        "hp": 42
+      },
+      "backgrounds": [
+        {
+          "type": "현지 편입",
+          "job": "견습",
+          "talent": "매듭술"
+        },
+        {
+          "type": "외부인",
+          "job": "없음",
+          "talent": "없음"
+        },
+        {
+          "type": "빙의",
+          "job": "협력자",
+          "talent": "균형 감각"
+        },
+        {
+          "type": "현지 편입",
+          "job": "견습",
+          "talent": "균형 감각"
+        }
+      ],
+      "training": [
+        "매듭술",
+        "균형 감각",
+        "수막",
+        "잔향 청취"
+      ],
+      "objectives": {
+        "first": {
+          "title": "북문 복구",
+          "condition": "북문 수위가 붉은 선 이하",
+          "points": "milestone",
+          "xp": 50,
+          "prereq": [],
+          "grant": [
+            "매듭술",
+            "수막"
+          ]
+        },
+        "second": {
+          "title": "만조 방어",
+          "condition": "만조까지 세 수문 유지",
+          "points": "ending",
+          "xp": 100,
+          "prereq": [
+            "first"
+          ],
+          "ending": true,
+          "grant": []
+        }
+      },
+      "hidden": {
+        "cause": "시설 노후와 대응 지연",
+        "clue": "마모와 기록 누락",
+        "trigger": "현장 조사"
+      },
+      "threat": "현지 위험 고정",
+      "forbidden_items": [],
+      "resources": [
+        "물"
+      ],
+      "version": 1,
+      "lineage": "harbor",
+      "host_contract": "현지 협력자가 공존과 분리 귀환에 사전 동의했으며 독립 의사와 공유 범위를 유지한다."
+    },
+    "salt": {
+      "name": "소금숲",
+      "genre": "황야 생존",
+      "risk": "높음 / 광역 탈수",
+      "laws": [
+        "물리"
+      ],
+      "prep": "식수 확보",
+      "entry": "안전한 지구, 빈 슬롯",
+      "place": "그늘막",
+      "npc": {
+        "name": "미루",
+        "role": "우물 관리인",
+        "motive": "두 마을의 생존",
+        "known": "근무지와 현지 위험을 안다.",
+        "private_stats": {
+          "체력": 9,
+          "기민": 7,
+          "집중": 8
+        },
+        "hp": 42
+      },
+      "backgrounds": [
+        {
+          "type": "현지 편입",
+          "job": "견습",
+          "talent": "매듭술"
+        },
+        {
+          "type": "외부인",
+          "job": "없음",
+          "talent": "없음"
+        },
+        {
+          "type": "빙의",
+          "job": "협력자",
+          "talent": "균형 감각"
+        },
+        {
+          "type": "현지 편입",
+          "job": "견습",
+          "talent": "균형 감각"
+        }
+      ],
+      "training": [
+        "매듭술",
+        "균형 감각"
+      ],
+      "objectives": {
+        "first": {
+          "title": "우물 복구",
+          "condition": "한 우물에서 식수 확보",
+          "points": "milestone",
+          "xp": 50,
+          "prereq": [],
+          "grant": [
+            "매듭술",
+            "균형 감각"
+          ]
+        },
+        "second": {
+          "title": "급수 합의",
+          "condition": "두 마을 급수 합의 이행",
+          "points": "ending",
+          "xp": 100,
+          "prereq": [
+            "first"
+          ],
+          "ending": true,
+          "grant": []
+        }
+      },
+      "hidden": {
+        "cause": "지하 수로의 염분 유입",
+        "clue": "우물 벽의 흰 결정",
+        "trigger": "수질 조사"
+      },
+      "threat": "현지 위험 고정",
+      "forbidden_items": [],
+      "resources": [
+        "물"
+      ],
+      "version": 1,
+      "lineage": "salt",
+      "host_contract": "현지 협력자가 공존과 분리 귀환에 사전 동의했으며 독립 의사와 공유 범위를 유지한다."
+    },
+    "star": {
+      "name": "별우물",
+      "genre": "공간 탐험",
+      "risk": "극심 / 공간 붕괴",
+      "laws": [
+        "물리",
+        "공간"
+      ],
+      "prep": "귀로 표시",
+      "entry": "안전한 지구, 빈 슬롯",
+      "place": "관측소",
+      "npc": {
+        "name": "해진",
+        "role": "관측대원",
+        "motive": "동료 전원 귀환",
+        "known": "근무지와 현지 위험을 안다.",
+        "private_stats": {
+          "체력": 9,
+          "기민": 7,
+          "집중": 8
+        },
+        "hp": 42
+      },
+      "backgrounds": [
+        {
+          "type": "현지 편입",
+          "job": "견습",
+          "talent": "매듭술"
+        },
+        {
+          "type": "외부인",
+          "job": "없음",
+          "talent": "없음"
+        },
+        {
+          "type": "빙의",
+          "job": "협력자",
+          "talent": "균형 감각"
+        },
+        {
+          "type": "현지 편입",
+          "job": "견습",
+          "talent": "균형 감각"
+        }
+      ],
+      "training": [
+        "매듭술",
+        "균형 감각",
+        "공간 직관",
+        "단층 도약"
+      ],
+      "objectives": {
+        "first": {
+          "title": "귀로 개척",
+          "condition": "안전한 귀로 표시",
+          "points": "milestone",
+          "xp": 50,
+          "prereq": [],
+          "grant": [
+            "매듭술",
+            "공간 직관"
+          ]
+        },
+        "second": {
+          "title": "관측대 구조",
+          "condition": "관측대 전원 탈출",
+          "points": "ending",
+          "xp": 100,
+          "prereq": [
+            "first"
+          ],
+          "ending": true,
+          "grant": []
+        }
+      },
+      "hidden": {
+        "cause": "낡은 고정장치의 위상 이탈",
+        "clue": "별표의 일정한 오차",
+        "trigger": "관측 기록 비교"
+      },
+      "threat": "현지 위험 고정",
+      "forbidden_items": [
+        "조수결정"
+      ],
+      "resources": [
+        "물"
+      ],
+      "version": 1,
+      "lineage": "star",
+      "host_contract": "현지 협력자가 공존과 분리 귀환에 사전 동의했으며 독립 의사와 공유 범위를 유지한다."
+    },
+    "island": {
+      "name": "돌비늘 섬",
+      "genre": "재난 구조",
+      "risk": "높음 / 산사태",
+      "laws": [
+        "물리"
+      ],
+      "prep": "등반 장비",
+      "entry": "안전한 지구, 빈 슬롯",
+      "place": "선착장",
+      "npc": {
+        "name": "라온",
+        "role": "이장",
+        "motive": "고립 주민 보호",
+        "known": "근무지와 현지 위험을 안다.",
+        "private_stats": {
+          "체력": 9,
+          "기민": 7,
+          "집중": 8
+        },
+        "hp": 42
+      },
+      "backgrounds": [
+        {
+          "type": "현지 편입",
+          "job": "견습",
+          "talent": "매듭술"
+        },
+        {
+          "type": "외부인",
+          "job": "없음",
+          "talent": "없음"
+        },
+        {
+          "type": "빙의",
+          "job": "협력자",
+          "talent": "균형 감각"
+        },
+        {
+          "type": "현지 편입",
+          "job": "견습",
+          "talent": "균형 감각"
+        }
+      ],
+      "training": [
+        "매듭술",
+        "균형 감각"
+      ],
+      "objectives": {
+        "first": {
+          "title": "고립 확인",
+          "condition": "고립 가구 위치 확인",
+          "points": "milestone",
+          "xp": 50,
+          "prereq": [],
+          "grant": [
+            "매듭술",
+            "균형 감각"
+          ]
+        },
+        "second": {
+          "title": "섬 이주",
+          "condition": "전 가구 안전 이주",
+          "points": "ending",
+          "xp": 100,
+          "prereq": [
+            "first"
+          ],
+          "ending": true,
+          "grant": []
+        }
+      },
+      "hidden": {
+        "cause": "배수로 막힘과 집중호우",
+        "clue": "돌 틈의 토사 자국",
+        "trigger": "지반 조사"
+      },
+      "threat": "현지 위험 고정",
+      "forbidden_items": [],
+      "resources": [
+        "물"
+      ],
+      "version": 1,
+      "lineage": "island",
+      "host_contract": "현지 협력자가 공존과 분리 귀환에 사전 동의했으며 독립 의사와 공유 범위를 유지한다."
+    },
+    "forge": {
+      "name": "구리골",
+      "genre": "산업 도시",
+      "risk": "중간 / 용광로 폭발",
+      "laws": [
+        "물리"
+      ],
+      "prep": "내열 작업복",
+      "entry": "안전한 지구, 빈 슬롯",
+      "place": "공방 휴게실",
+      "npc": {
+        "name": "소담",
+        "role": "정비공",
+        "motive": "공방의 안전",
+        "known": "근무지와 현지 위험을 안다.",
+        "private_stats": {
+          "체력": 9,
+          "기민": 7,
+          "집중": 8
+        },
+        "hp": 42
+      },
+      "backgrounds": [
+        {
+          "type": "현지 편입",
+          "job": "견습",
+          "talent": "매듭술"
+        },
+        {
+          "type": "외부인",
+          "job": "없음",
+          "talent": "없음"
+        },
+        {
+          "type": "빙의",
+          "job": "협력자",
+          "talent": "균형 감각"
+        },
+        {
+          "type": "현지 편입",
+          "job": "견습",
+          "talent": "균형 감각"
+        }
+      ],
+      "training": [
+        "매듭술",
+        "균형 감각"
+      ],
+      "objectives": {
+        "first": {
+          "title": "냉각 복구",
+          "condition": "냉각수 공급 복원",
+          "points": "milestone",
+          "xp": 50,
+          "prereq": [],
+          "grant": [
+            "매듭술",
+            "균형 감각"
+          ]
+        },
+        "second": {
+          "title": "공방 정상화",
+          "condition": "안전한 생산 재개",
+          "points": "ending",
+          "xp": 100,
+          "prereq": [
+            "first"
+          ],
+          "ending": true,
+          "grant": []
+        }
+      },
+      "hidden": {
+        "cause": "밸브 내부의 마모",
+        "clue": "이상 진동과 냉각 기록",
+        "trigger": "설비 점검"
+      },
+      "threat": "현지 위험 고정",
+      "forbidden_items": [],
+      "resources": [
+        "물"
+      ],
+      "version": 1,
+      "lineage": "forge",
+      "host_contract": "현지 협력자가 공존과 분리 귀환에 사전 동의했으며 독립 의사와 공유 범위를 유지한다."
+    },
+    "river": {
+      "name": "달비강",
+      "genre": "무림",
+      "risk": "높음 / 무장 충돌",
+      "laws": [
+        "물리"
+      ],
+      "prep": "호위와 약도",
+      "entry": "안전한 지구, 빈 슬롯",
+      "place": "객잔",
+      "npc": {
+        "name": "유진",
+        "role": "나루지기",
+        "motive": "피난민 통행",
+        "known": "근무지와 현지 위험을 안다.",
+        "private_stats": {
+          "체력": 9,
+          "기민": 7,
+          "집중": 8
+        },
+        "hp": 42
+      },
+      "backgrounds": [
+        {
+          "type": "현지 편입",
+          "job": "견습",
+          "talent": "매듭술"
+        },
+        {
+          "type": "외부인",
+          "job": "없음",
+          "talent": "없음"
+        },
+        {
+          "type": "빙의",
+          "job": "협력자",
+          "talent": "균형 감각"
+        },
+        {
+          "type": "현지 편입",
+          "job": "견습",
+          "talent": "균형 감각"
+        }
+      ],
+      "training": [
+        "매듭술",
+        "균형 감각"
+      ],
+      "objectives": {
+        "first": {
+          "title": "나루 확보",
+          "condition": "피난선 통행 확보",
+          "points": "milestone",
+          "xp": 50,
+          "prereq": [],
+          "grant": [
+            "매듭술",
+            "균형 감각"
+          ]
+        },
+        "second": {
+          "title": "피난 완수",
+          "condition": "민간인 안전 강 건너기",
+          "points": "ending",
+          "xp": 100,
+          "prereq": [
+            "first"
+          ],
+          "ending": true,
+          "grant": []
+        }
+      },
+      "hidden": {
+        "cause": "보급로 단절로 늘어난 검문",
+        "clue": "중단된 물자 장부",
+        "trigger": "나루 조사"
+      },
+      "threat": "현지 위험 고정",
+      "forbidden_items": [],
+      "resources": [
+        "물"
+      ],
+      "version": 1,
+      "lineage": "river",
+      "host_contract": "현지 협력자가 공존과 분리 귀환에 사전 동의했으며 독립 의사와 공유 범위를 유지한다."
+    },
+    "grove": {
+      "name": "흰잎 원림",
+      "genre": "정령 연구",
+      "risk": "중간 / 독성 안개",
+      "laws": [
+        "물리",
+        "마력"
+      ],
+      "prep": "방독 장비와 표본통",
+      "entry": "안전한 지구, 빈 슬롯",
+      "place": "연구소",
+      "npc": {
+        "name": "이든",
+        "role": "연구자",
+        "motive": "숲의 회복",
+        "known": "근무지와 현지 위험을 안다.",
+        "private_stats": {
+          "체력": 9,
+          "기민": 7,
+          "집중": 8
+        },
+        "hp": 42
+      },
+      "backgrounds": [
+        {
+          "type": "현지 편입",
+          "job": "견습",
+          "talent": "매듭술"
+        },
+        {
+          "type": "외부인",
+          "job": "없음",
+          "talent": "없음"
+        },
+        {
+          "type": "빙의",
+          "job": "협력자",
+          "talent": "균형 감각"
+        },
+        {
+          "type": "현지 편입",
+          "job": "견습",
+          "talent": "균형 감각"
+        }
+      ],
+      "training": [
+        "매듭술",
+        "균형 감각",
+        "수막",
+        "잔향 청취"
+      ],
+      "objectives": {
+        "first": {
+          "title": "안개 조사",
+          "condition": "독성 원인 확인",
+          "points": "milestone",
+          "xp": 50,
+          "prereq": [],
+          "grant": [
+            "매듭술",
+            "수막"
+          ]
+        },
+        "second": {
+          "title": "정화 실험",
+          "condition": "오염원 차단과 회복 확인",
+          "points": "ending",
+          "xp": 100,
+          "prereq": [
+            "first"
+          ],
+          "ending": true,
+          "grant": []
+        }
+      },
+      "hidden": {
+        "cause": "부패한 토양층의 가스 유출",
+        "clue": "표본의 변색",
+        "trigger": "표본 비교"
+      },
+      "threat": "현지 위험 고정",
+      "forbidden_items": [],
+      "resources": [
+        "물"
+      ],
+      "version": 1,
+      "lineage": "grove",
+      "host_contract": "현지 협력자가 공존과 분리 귀환에 사전 동의했으며 독립 의사와 공유 범위를 유지한다."
+    },
+    "rail": {
+      "name": "저녁선",
+      "genre": "철도 여행",
+      "risk": "낮음 / 열차 사고",
+      "laws": [
+        "물리"
+      ],
+      "prep": "노선표",
+      "entry": "안전한 지구, 빈 슬롯",
+      "place": "역 대합실",
+      "npc": {
+        "name": "시온",
+        "role": "역무원",
+        "motive": "승객 안전",
+        "known": "근무지와 현지 위험을 안다.",
+        "private_stats": {
+          "체력": 9,
+          "기민": 7,
+          "집중": 8
+        },
+        "hp": 42
+      },
+      "backgrounds": [
+        {
+          "type": "현지 편입",
+          "job": "견습",
+          "talent": "매듭술"
+        },
+        {
+          "type": "외부인",
+          "job": "없음",
+          "talent": "없음"
+        },
+        {
+          "type": "빙의",
+          "job": "협력자",
+          "talent": "균형 감각"
+        },
+        {
+          "type": "현지 편입",
+          "job": "견습",
+          "talent": "균형 감각"
+        }
+      ],
+      "training": [
+        "매듭술",
+        "균형 감각"
+      ],
+      "objectives": {
+        "first": {
+          "title": "신호 복구",
+          "condition": "신호 체계 정상화",
+          "points": "milestone",
+          "xp": 50,
+          "prereq": [],
+          "grant": [
+            "매듭술",
+            "균형 감각"
+          ]
+        },
+        "second": {
+          "title": "운행 재개",
+          "condition": "승객 안전 도착",
+          "points": "ending",
+          "xp": 100,
+          "prereq": [
+            "first"
+          ],
+          "ending": true,
+          "grant": []
+        }
+      },
+      "hidden": {
+        "cause": "신호 케이블의 부식",
+        "clue": "특정 구간의 간헐 오류",
+        "trigger": "노선 점검"
+      },
+      "threat": "현지 위험 고정",
+      "forbidden_items": [],
+      "resources": [
+        "물"
+      ],
+      "version": 1,
+      "lineage": "rail",
+      "host_contract": "현지 협력자가 공존과 분리 귀환에 사전 동의했으며 독립 의사와 공유 범위를 유지한다."
+    },
+    "sky": {
+      "name": "구름 계단",
+      "genre": "고공 탐험",
+      "risk": "극심 / 추락",
+      "laws": [
+        "물리",
+        "공간"
+      ],
+      "prep": "추락 방지 장비",
+      "entry": "안전한 지구, 빈 슬롯",
+      "place": "하층 쉼터",
+      "npc": {
+        "name": "나래",
+        "role": "등반대원",
+        "motive": "팀 생환",
+        "known": "근무지와 현지 위험을 안다.",
+        "private_stats": {
+          "체력": 9,
+          "기민": 7,
+          "집중": 8
+        },
+        "hp": 42
+      },
+      "backgrounds": [
+        {
+          "type": "현지 편입",
+          "job": "견습",
+          "talent": "매듭술"
+        },
+        {
+          "type": "외부인",
+          "job": "없음",
+          "talent": "없음"
+        },
+        {
+          "type": "빙의",
+          "job": "협력자",
+          "talent": "균형 감각"
+        },
+        {
+          "type": "현지 편입",
+          "job": "견습",
+          "talent": "균형 감각"
+        }
+      ],
+      "training": [
+        "매듭술",
+        "균형 감각",
+        "공간 직관",
+        "단층 도약"
+      ],
+      "objectives": {
+        "first": {
+          "title": "안전 발판",
+          "condition": "다음 구역 연결 확보",
+          "points": "milestone",
+          "xp": 50,
+          "prereq": [],
+          "grant": [
+            "매듭술",
+            "공간 직관"
+          ]
+        },
+        "second": {
+          "title": "등반대 귀환",
+          "condition": "등반대 전원 하산",
+          "points": "ending",
+          "xp": 100,
+          "prereq": [
+            "first"
+          ],
+          "ending": true,
+          "grant": []
+        }
+      },
+      "hidden": {
+        "cause": "고정말뚝의 반복 피로",
+        "clue": "금속 표면의 미세한 금",
+        "trigger": "장비 조사"
+      },
+      "threat": "현지 위험 고정",
+      "forbidden_items": [],
+      "resources": [
+        "물"
+      ],
+      "version": 1,
+      "lineage": "sky",
+      "host_contract": "현지 협력자가 공존과 분리 귀환에 사전 동의했으며 독립 의사와 공유 범위를 유지한다."
+    }
+  },
+  "abilities": {
+    "균형 감각": {
+      "tier": "기초",
+      "law": "물리",
+      "type": "특성"
+    },
+    "매듭술": {
+      "tier": "기초",
+      "law": "물리",
+      "type": "기술"
+    },
+    "잔향 청취": {
+      "tier": "희귀",
+      "law": "마력",
+      "type": "특성"
+    },
+    "수막": {
+      "tier": "희귀",
+      "law": "마력",
+      "type": "기술",
+      "resource": "물"
+    },
+    "공간 직관": {
+      "tier": "전설",
+      "law": "공간",
+      "type": "특성"
+    },
+    "단층 도약": {
+      "tier": "전설",
+      "law": "공간",
+      "type": "기술"
+    }
+  },
+  "items": {
+    "감자": {
+      "law": "물리",
+      "kind": "ordinary"
+    },
+    "상자": {
+      "law": "물리",
+      "kind": "ordinary",
+      "container": true
+    },
+    "물": {
+      "law": "물리",
+      "kind": "ordinary"
+    },
+    "붕대": {
+      "law": "물리",
+      "kind": "ordinary"
+    },
+    "손전등": {
+      "law": "물리",
+      "kind": "ordinary"
+    },
+    "관측 렌즈": {
+      "law": "물리",
+      "kind": "special"
+    },
+    "조수결정": {
+      "law": "마력",
+      "kind": "bulk",
+      "origin": "harbor"
+    },
+    "귀명석": {
+      "law": "마력",
+      "kind": "special",
+      "unique": true
+    }
+  }
+}

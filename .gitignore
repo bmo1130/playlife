@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+saves/
+examples/
+exports/
+*.db
+*.db-*
+*.db.backup*
+*.zip
+requests/
